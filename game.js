@@ -1461,7 +1461,10 @@
    * 描画
    * ===================================================== */
   function render() {
-    const money = moneyFull ? nf(Math.floor(shownMoney)) : fmtShort(shownMoney);
+    const money = fmtShort(shownMoney);
+    const fullEl = $('#moneyFull');
+    fullEl.hidden = !moneyFull;
+    if (moneyFull) fitFull(nf(Math.floor(shownMoney)));
     const moneyEl = $('#money');
     moneyEl.textContent = money;
     fitMoney(money);
@@ -1531,6 +1534,18 @@
   const pendingEarn = SHOPS.map(() => 0);
 
   // 所持金の表示が全桁で収まるよう文字サイズを自動調整
+  // 全桁表示は画面の幅に収まるまで文字を小さくする（折り返しはさせない）
+  function fitFull(text) {
+    const el = $('#moneyFull');
+    if (el.dataset.t === text) return;
+    el.dataset.t = text;
+    let size = 26;
+    el.style.fontSize = size + 'px';
+    while (el.scrollWidth > el.clientWidth + 1 && size > 11) {
+      size--;
+      el.style.fontSize = size + 'px';
+    }
+  }
   // 文字サイズは桁数の段階でだけ切り替える（1桁ごとに変えると画面がぴょこぴょこ動くため）
   let moneySize = '';
   function fitMoney(text) {

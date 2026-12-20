@@ -970,3 +970,22 @@ table.lg tfoot td { font-weight: 900; border-bottom: none; background: #fdf6e6; 
 .btn.ctl { margin-bottom: 10px; }
 .btn.ctl[hidden] { display: none; }
 #gmPlay:disabled { background: #e4dac3; color: #9a8c70; box-shadow: none; }
+
+/* ---- v13: 全桁表示を独立した帯で表示（省略されないように） ---- */
+.money-full {
+  margin: 0 12px 2px;
+  padding: 6px 12px;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 2px 0 #eadcb8;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 900;
+  color: #d6761c;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  line-height: 1.3;
+}
+.money-full[hidden] { display: none; }
+.money-full::after { content: "円"; font-size: 0.6em; margin-left: 4px; color: var(--mute); }
