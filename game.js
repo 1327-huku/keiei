@@ -139,6 +139,8 @@
       invPL: 0,                      // 今期の投資損益
       stocks: keep.stocks || makeStocks(), // 株（事業再編後も保有を引き継ぐ）
       stockPL: 0,                    // 今期の株の実現損益
+      miniPL: 0,                     // 今期のミニゲーム収支
+      miniBest: keep.miniBest || 0,  // ミニゲームの最高配当
       offerAt: keep.offerAt || 0,    // 次に怪しい男が来る時刻
       dealsSeen: keep.dealsSeen || 0,
       last: Date.now(),
@@ -172,6 +174,8 @@
   S.offerAt = +S.offerAt || 0;
   S.dealsSeen = +S.dealsSeen || 0;
   S.stockPL = +S.stockPL || 0;
+  S.miniPL = +S.miniPL || 0;
+  S.miniBest = +S.miniBest || 0;
   S.stocks = Array.isArray(S.stocks) && S.stocks.length === STOCK_DEFS.length
     ? S.stocks.map((st, k) => ({
         id: k,
@@ -439,6 +443,7 @@
   let sheetI = -1;
   let ledgerOpen = false;
   let ivOpen = false;
+  let gmOpen = false;
 
   function openSheet(i) {
     closeLedger(false);
@@ -467,11 +472,11 @@
     if (sync !== false) syncScrim();
   }
   function syncScrim() {
-    $('#scrim').classList.toggle('show', ledgerOpen || sheetI >= 0 || ivOpen);
+    $('#scrim').classList.toggle('show', ledgerOpen || sheetI >= 0 || ivOpen || gmOpen);
   }
   $('#shClose').addEventListener('click', closeSheet);
   $('#lgClose').addEventListener('click', () => closeLedger());
-  $('#scrim').addEventListener('click', () => { closeSheet(); closeLedger(); closeInvest(); });
+  $('#scrim').addEventListener('click', () => { closeSheet(); closeLedger(); closeInvest(); closeGames(); });
   $('#btnLedger').addEventListener('click', openLedger);
 
   $('#shOpen').addEventListener('click', () => {
@@ -622,6 +627,8 @@
       `</table></div>` +
       `<p class="lg-note">売上は作業と従業員の収入の合計、投資は開店・拡張・雇用の費用です。</p>` +
       `<p class="lg-note">怪しい男の投資損益（今期）：<b class="${S.invPL >= 0 ? 'pos' : 'neg'}">${S.invPL >= 0 ? '+' : '−'}${fmt(Math.abs(S.invPL))}円</b>　運用中 ${S.inv.length}件</p>` +
+      `<p class="lg-note">総資産（所持金＋株＋運用中の額）：<b>${fmt(Math.round(S.money + S.stocks.reduce((a, st) => a + st.n * st.price, 0) + S.inv.reduce((a, d) => a + d.amt, 0)))}円</b></p>` +
+      `<p class="lg-note">ミニゲームの収支（今期）：<b class="${S.miniPL >= 0 ? 'pos' : 'neg'}">${S.miniPL >= 0 ? '+' : '−'}${fmt(Math.abs(Math.round(S.miniPL)))}円</b></p>` +
       `<p class="lg-note">株の実現損益（今期）：<b class="${S.stockPL >= 0 ? 'pos' : 'neg'}">${S.stockPL >= 0 ? '+' : '−'}${fmt(Math.abs(Math.round(S.stockPL)))}円</b></p>` +
       (hist ? `<h4 style="margin:14px 0 0;font-size:13px">過去の期</h4>${hist}` : '');
   }
@@ -637,7 +644,7 @@
     const hist = S.hist.concat([{ sales, spend: spent, fame: g, pl: S.invPL }]).slice(-20);
     S = freshState({
       total: S.total, fame: S.fame + g, chapter: S.chapter, tut: true, snd: S.snd, hist,
-      inv: S.inv, offerAt: S.offerAt, dealsSeen: S.dealsSeen, stocks: S.stocks,
+      inv: S.inv, offerAt: S.offerAt, dealsSeen: S.dealsSeen, stocks: S.stocks, miniBest: S.miniBest,
     });
     closeSheet();
     closeLedger();
@@ -674,6 +681,18 @@
    * 結果は運用の開始時に決まるが、終わるまで表示されない
    * ===================================================== */
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  // 略表示：万までの概数（例 1億2345万）。詳細はタップで全桁表示
+  function fmtShort(n) {
+    n = Math.floor(n);
+    if (n < 1e4) return nf(n);
+    let r = n;
+    const kei = Math.floor(r / 1e16); r -= kei * 1e16;
+    const cho = Math.floor(r / 1e12); r -= cho * 1e12;
+    const oku = Math.floor(r / 1e8);  r -= oku * 1e8;
+    const man = Math.floor(r / 1e4);
+    const seg = (v, u) => (v > 0 ? nf(v) + u : '');
+    return seg(kei, '京') + seg(cho, '兆') + seg(oku, '億') + seg(man, '万');
+  }
   function makeStocks() {
     return STOCK_DEFS.map((d, k) => ({ id: k, price: d.base, hist: [d.base], n: 0, avg: 0 }));
   }
@@ -781,6 +800,7 @@
     S.money -= cost;
     st.avg = (st.avg * st.n + cost) / (st.n + n);
     st.n += n;
+    floatAt(innerWidth / 2, innerHeight * 0.35, `買 ${fmt(n)}株（−${fmt(cost)}円）`, 'small');
     beep(700, 0.08, 'triangle', 0.05);
     save();
     render();
@@ -789,10 +809,12 @@
     const st = S.stocks[k];
     const n = pct >= 1 ? st.n : Math.floor(st.n * pct);
     if (n < 1) return;
-    S.money += n * st.price;
+    const got = n * st.price;
+    S.money += got;
     S.stockPL += (st.price - st.avg) * n;
     st.n -= n;
     if (st.n === 0) st.avg = 0;
+    floatAt(innerWidth / 2, innerHeight * 0.35, `売 ${fmt(n)}株（+${fmt(Math.round(got))}円）`, 'small');
     beep(880, 0.08, 'triangle', 0.05);
     save();
     render();
@@ -801,6 +823,7 @@
     stocksBuilt = true;
     $('#ivStocks').innerHTML =
       '<h4 class="sec">株式市場 <small>値動きが大きい銘柄もあります</small></h4>' +
+      '<div id="stSum"></div><div class="alloc" id="stAlloc"></div>' +
       '<div class="news" id="stNews"></div>' +
       STOCK_DEFS.map((d, k) =>
         `<div class="stk" data-k="${k}">` +
@@ -825,8 +848,31 @@
       });
     });
   }
+  const STOCK_COLORS = ['#e8b25a', '#8fd08f', '#7fb6ec', '#e89ab8', '#b9a7ea'];
   function renderStocks() {
     if (!stocksBuilt) return;
+    // ポートフォリオ全体
+    let mv = 0, cost = 0;
+    S.stocks.forEach((st) => { mv += st.n * st.price; cost += st.n * st.avg; });
+    const upl = mv - cost;
+    const sumHtml =
+      `<div class="pf"><div><small>株の評価額</small><b>${fmt(Math.round(mv))}円</b></div>` +
+      `<div><small>含み損益</small><b class="${upl >= 0 ? 'pos' : 'neg'}">${upl >= 0 ? '+' : '−'}${fmt(Math.round(Math.abs(upl)))}円</b></div>` +
+      `<div><small>今期の実現損益</small><b class="${S.stockPL >= 0 ? 'pos' : 'neg'}">${S.stockPL >= 0 ? '+' : '−'}${fmt(Math.round(Math.abs(S.stockPL)))}円</b></div></div>`;
+    const sumEl = $('#stSum');
+    if (sumEl.dataset.h !== sumHtml) { sumEl.innerHTML = sumHtml; sumEl.dataset.h = sumHtml; }
+    const allocHtml = mv > 0
+      ? S.stocks.map((st, k) => st.n > 0
+          ? `<i title="${STOCK_DEFS[k].name}" style="width:${(st.n * st.price / mv * 100).toFixed(1)}%;background:${STOCK_COLORS[k]}"></i>`
+          : '').join('')
+      : '';
+    const allocEl = $('#stAlloc');
+    const allocKey = allocHtml || 'empty';
+    if (allocEl.dataset.h !== allocKey) {
+      allocEl.innerHTML = allocHtml || '<span class="mute">まだ株を持っていません</span>';
+      allocEl.dataset.h = allocKey;
+    }
+
     S.stocks.forEach((st, k) => {
       const card = document.querySelector(`#ivStocks .stk[data-k="${k}"]`);
       if (!card) return;
@@ -853,9 +899,23 @@
       if (st.n > 0) {
         const val = st.n * st.price;
         const pl = (st.price - st.avg) * st.n;
-        own.innerHTML = `保有 <b>${fmt(st.n)}株</b> ・ 評価額 <b>${fmt(Math.round(val))}円</b> ・ 損益 <b class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${fmt(Math.round(Math.abs(pl)))}円</b>`;
+        const pct = st.avg > 0 ? (st.price - st.avg) / st.avg * 100 : 0;
+        const cls = pl >= 0 ? 'pos' : 'neg';
+        const sign = pl >= 0 ? '+' : '−';
+        const x = Math.min(50, Math.abs(pct) / 2);   // 損益バーは±50%で振り切れる
+        const bar = pl >= 0
+          ? `left:50%;width:${x.toFixed(1)}%`
+          : `left:${(50 - x).toFixed(1)}%;width:${x.toFixed(1)}%`;
+        own.innerHTML =
+          `<div class="hold">` +
+          `<div><small>保有</small><b>${fmt(st.n)}株</b></div>` +
+          `<div><small>平均取得</small><b>${fmt(Math.round(st.avg))}円</b></div>` +
+          `<div><small>評価額</small><b>${fmt(Math.round(val))}円</b></div>` +
+          `</div>` +
+          `<div class="plline"><span class="${cls}">含み損益 ${sign}${fmt(Math.round(Math.abs(pl)))}円（${sign}${Math.abs(pct).toFixed(1)}%）</span></div>` +
+          `<div class="plbar"><i class="${cls === 'pos' ? 'gain' : 'loss'}" style="${bar}"></i></div>`;
       } else {
-        own.textContent = '保有なし';
+        own.innerHTML = '<span class="mute">保有なし。下のボタンで買えます</span>';
       }
 
       const bb = card.querySelectorAll('.sb');
@@ -978,10 +1038,430 @@
   }
 
   /* =====================================================
+   * ミニゲーム（暇つぶし・一攫千金）
+   * 賭け金は所持金の一部。当たりは大きいが、平均すると少し損をする設定
+   * ===================================================== */
+  const GM_LIST = [
+    { id: 'slot',    ic: '🎰', name: 'スロット',       desc: '3つの絵柄を揃えよう。7が3つで最大×100！', tag: '最大×100' },
+    { id: 'scratch', ic: '🎟️', name: 'スクラッチ',     desc: '9マスをめくって、同じ絵柄を3つ揃えよう。', tag: '最大×100' },
+    { id: 'timing',  ic: '🎯', name: 'ドンピシャ停止', desc: '動く印を、中央のど真ん中で止めよう。',       tag: '最大×30' },
+    { id: 'high',    ic: '🃏', name: 'ハイ＆ロー',     desc: '次の数字が高いか低いかを当てて、連勝で増やそう。', tag: '連勝で大きく' },
+  ];
+  const BET_PCTS = [0.01, 0.05, 0.2];
+  const SLOT_SYMS = ['7️⃣', '💎', '🔔', '🍋', '🍒'];
+  const SLOT_TABLE = [
+    { p: 0.003, m: 100, name: '7が3つ！ 大当たり' },
+    { p: 0.006, m: 25,  name: '💎が3つ！' },
+    { p: 0.015, m: 10,  name: '🔔が3つ！' },
+    { p: 0.03,  m: 5,   name: '🍋が3つ！' },
+    { p: 0.05,  m: 3,   name: '🍒が3つ！' },
+    { p: 0.10,  m: 0.5, name: '🍒が2つ（半額）' },
+  ];
+  const SCR_TABLE = [
+    { p: 0.004, m: 100, sym: '💎', name: '💎が3つ！ 大当たり' },
+    { p: 0.05,  m: 5,   sym: '🍀', name: '🍀が3つ揃った！' },
+    { p: 0.15,  m: 1.5, sym: '🪙', name: '🪙が3つ揃った' },
+  ];
+  const SCR_LOSE = ['🍎', '⭐', '🌙', '🔥', '🎲'];
+
+  let gm = null;          // 進行中の1回ぶん
+  let gmId = '';          // 開いているゲーム
+  let gmSel = 0.05;       // 賭けの割合
+  let gmRaf = 0;
+
+  const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const pickSym = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const betNow = () => Math.max(INVEST_MIN, Math.floor(S.money * gmSel));
+  function later(fn, ms) { return setTimeout(fn, ms); }
+  function gmMsg(t) { const el = $('#gmMsg'); if (el) el.textContent = t; }
+  function setPlay(label, disabled) {
+    const b = $('#gmPlay');
+    if (b) { b.textContent = label; b.disabled = !!disabled; }
+  }
+  function showCtl(ids, on) {
+    ids.forEach((id) => { const el = $('#' + id); if (el) el.hidden = !on; });
+  }
+
+  function refreshBet() {
+    document.querySelectorAll('.bet-b').forEach((b) => b.classList.toggle('on', +b.dataset.p === gmSel));
+    const v = $('#betV');
+    if (v) v.textContent = fmt(betNow()) + '円';
+  }
+
+  function gmMenu() {
+    gm = null;
+    gmId = '';
+    if (gmRaf) cancelAnimationFrame(gmRaf);
+    gmRaf = 0;
+    $('#gmTitle').textContent = 'ミニゲーム';
+    $('#gmBack').hidden = true;
+    $('#gmBody').innerHTML =
+      `<p class="gm-lead">ちょっと一息。賭けて一攫千金を狙おう。賭け金は所持金から払います。</p>` +
+      `<p class="gm-best">これまでの最高配当：<b>${fmt(S.miniBest)}円</b></p>` +
+      GM_LIST.map((g) =>
+        `<button class="gm-card" data-act="open" data-id="${g.id}">` +
+        `<span class="gi">${g.ic}</span>` +
+        `<span><b>${g.name}</b><small>${g.desc}</small></span>` +
+        `<span class="tag">${g.tag}</span></button>`
+      ).join('');
+  }
+
+  function gmStart(id) {
+    gm = null;
+    gmId = id;
+    if (gmRaf) cancelAnimationFrame(gmRaf);
+    gmRaf = 0;
+    const info = GM_LIST.find((g) => g.id === id);
+    $('#gmTitle').textContent = `${info.ic} ${info.name}`;
+    $('#gmBack').hidden = false;
+    const bet = betBarHtml();
+    let area = '';
+    if (id === 'slot') {
+      area = `<div class="reels"><span class="reel" id="rl0">${SLOT_SYMS[0]}</span><span class="reel" id="rl1">${SLOT_SYMS[0]}</span><span class="reel" id="rl2">${SLOT_SYMS[0]}</span></div>` +
+        `<div class="paytable">${SLOT_TABLE.map((t) => `<div><span>${t.name}</span><b>×${t.m}</b></div>`).join('')}</div>`;
+    } else if (id === 'scratch') {
+      area = `<div class="scr" id="scrGrid" hidden>${Array.from({ length: 9 }, (_, i) =>
+        `<button class="sc" data-act="scr" data-i="${i}"><span class="sc-face">？</span><span class="sc-sym"></span></button>`).join('')}</div>` +
+        `<button class="btn ghost row ctl" id="scrAll" data-act="scr-all" hidden>全部めくる</button>`;
+    } else if (id === 'timing') {
+      area = `<div class="tbar" id="tbar" hidden data-act="stop"><div class="tz good"></div><div class="tz great"></div><div class="tz perfect"></div><div class="tmark" id="tmark"></div></div>` +
+        `<div class="tlegend" id="tlegend"><span>まずまず ×1.2</span><span>ほぼ中央 ×4</span><span>ど真ん中 ×30</span></div>` +
+        `<button class="btn ok row ctl" id="tStop" data-act="stop" hidden>止める！</button>`;
+    } else if (id === 'high') {
+      area = `<div class="hcard" id="hCard" hidden>?</div><div class="hinfo" id="hInfo" hidden></div>` +
+        `<div class="ctl-row" id="hCtl" hidden>` +
+        `<button class="btn ok" data-act="hi" data-h="1">高い ▲</button>` +
+        `<button class="btn ok" data-act="hi" data-h="0">低い ▼</button>` +
+        `<button class="btn ghost" data-act="cash">回収</button></div>`;
+    }
+    $('#gmBody').innerHTML =
+      bet +
+      `<div id="gmArea">${area}</div>` +
+      `<p class="gm-msg" id="gmMsg">${info.desc}</p>` +
+      `<button class="btn ok row" id="gmPlay" data-act="play">賭けて遊ぶ</button>`;
+    refreshBet();
+  }
+
+  function betBarHtml() {
+    return `<div class="bet-row"><span>賭け金</span>` +
+      BET_PCTS.map((p) => `<button class="bet-b" data-act="bet" data-p="${p}">${Math.round(p * 100)}%</button>`).join('') +
+      `<b class="bet-v" id="betV"></b></div>`;
+  }
+
+  // 1回ぶんの賭け金を払う
+  function roundStart() {
+    const b = betNow();
+    if (S.money < b || b < INVEST_MIN) { gmMsg('所持金が足りません'); return null; }
+    S.money -= b;
+    gm = { id: gmId, bet: b, running: true };
+    save();
+    render();
+    return gm;
+  }
+
+  // 払い戻しを行い、結果を表示する
+  function settle(g, ret, text) {
+    g.running = false;
+    ret = Math.max(0, Math.floor(ret));
+    S.money += ret;
+    S.miniPL += ret - g.bet;
+    if (ret > S.miniBest) S.miniBest = ret;
+    save();
+    if (gm === g) {
+      gmMsg(text + (ret > g.bet ? `　+${fmt(ret - g.bet)}円` : ret > 0 ? '　賭け金が戻りました' : ''));
+      setPlay('もう一度遊ぶ', false);
+      showCtl(['tStop', 'scrAll', 'hCtl', 'hCard', 'hInfo', 'tbar'], false);
+    }
+    if (ret >= g.bet * 20) {
+      beep(1200, 0.3, 'triangle', 0.06);
+      modal('大当たり！', `${text}<br>払い戻し <b>${fmt(ret)}円</b>`);
+    }
+    render();
+  }
+
+  function gmPlay() {
+    if (gm && gm.running) return;
+    if (gmId === 'slot') slotPlay();
+    else if (gmId === 'scratch') scrPlay();
+    else if (gmId === 'timing') timPlay();
+    else if (gmId === 'high') hiPlay();
+  }
+
+  // --- スロット ---
+  function slotDraw() {
+    const r = Math.random();
+    let acc = 0;
+    for (let k = 0; k < SLOT_TABLE.length; k++) {
+      acc += SLOT_TABLE[k].p;
+      if (r < acc) return k;
+    }
+    return -1;
+  }
+  function slotIsWin(a) {
+    return (a[0] === a[1] && a[1] === a[2]) || a.filter((x) => x === '🍒').length === 2;
+  }
+  function slotReels(k) {
+    if (k < 0) {
+      let a;
+      do { a = [0, 1, 2].map(() => pickSym(SLOT_SYMS)); } while (slotIsWin(a));
+      return a;
+    }
+    if (k < 5) return [SLOT_SYMS[k], SLOT_SYMS[k], SLOT_SYMS[k]];
+    const other = pickSym(['🔔', '🍋', '💎']);
+    const a = ['🍒', '🍒', other];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+  function slotPlay() {
+    const g = roundStart();
+    if (!g) return;
+    setPlay('回転中…', true);
+    const k = slotDraw();
+    const fin = slotReels(k);
+    const stopped = [false, false, false];
+    const iv = setInterval(() => {
+      for (let i = 0; i < 3; i++) {
+        const el = $('#rl' + i);
+        if (el && !stopped[i]) el.textContent = pickSym(SLOT_SYMS);
+      }
+    }, 70);
+    for (let i = 0; i < 3; i++) {
+      later(() => {
+        stopped[i] = true;
+        const el = $('#rl' + i);
+        if (el) el.textContent = fin[i];
+      }, 900 + i * 350);
+    }
+    later(() => {
+      clearInterval(iv);
+      if (k < 0) settle(g, 0, 'ハズレ…');
+      else settle(g, g.bet * SLOT_TABLE[k].m, SLOT_TABLE[k].name);
+    }, 1900);
+  }
+
+  // --- スクラッチ ---
+  function scrDraw() {
+    const r = Math.random();
+    let acc = 0;
+    for (let k = 0; k < SCR_TABLE.length; k++) {
+      acc += SCR_TABLE[k].p;
+      if (r < acc) return k;
+    }
+    return -1;
+  }
+  function scrCountsOk(b, k) {
+    const cnt = {};
+    b.forEach((x) => { cnt[x] = (cnt[x] || 0) + 1; });
+    for (const sym of Object.keys(cnt)) {
+      if (cnt[sym] >= 3 && (k < 0 || SCR_TABLE[k].sym !== sym)) return false;
+    }
+    return k < 0 || cnt[SCR_TABLE[k].sym] >= 3;
+  }
+  function scrBoard(k) {
+    let b = [];
+    for (let tries = 0; tries < 300; tries++) {
+      b = Array.from({ length: 9 }, () => pickSym(SCR_LOSE));
+      if (k >= 0) {
+        const idx = [0, 1, 2, 3, 4, 5, 6, 7, 8].sort(() => Math.random() - 0.5).slice(0, 3);
+        idx.forEach((i) => { b[i] = SCR_TABLE[k].sym; });
+      }
+      if (scrCountsOk(b, k)) return b;
+    }
+    return b;
+  }
+  function scrPlay() {
+    const g = roundStart();
+    if (!g) return;
+    const k = scrDraw();
+    g.board = scrBoard(k);
+    g.open = Array(9).fill(false);
+    g.opened = 0;
+    $('#scrGrid').hidden = false;
+    document.querySelectorAll('.sc').forEach((c) => { c.classList.remove('open'); c.querySelector('.sc-sym').textContent = ''; });
+    showCtl(['scrAll'], true);
+    setPlay('めくっています', true);
+    gmMsg('マスをタップしてめくろう（9マス）');
+  }
+  function scrOpen(g, i) {
+    if (g.open[i]) return;
+    g.open[i] = true;
+    g.opened++;
+    const cell = document.querySelector(`.sc[data-i="${i}"]`);
+    if (cell) {
+      cell.classList.add('open');
+      cell.querySelector('.sc-sym').textContent = g.board[i];
+    }
+  }
+  function scrSettle(g) {
+    const cnt = {};
+    g.board.forEach((x) => { cnt[x] = (cnt[x] || 0) + 1; });
+    const win = Object.keys(cnt).find((x) => cnt[x] >= 3);
+    const t = win ? SCR_TABLE.find((x) => x.sym === win) : null;
+    if (t) settle(g, g.bet * t.m, t.name);
+    else settle(g, 0, 'ハズレ…');
+  }
+  function scrReveal(i) {
+    const g = gm;
+    if (!g || !g.running || g.id !== 'scratch') return;
+    scrOpen(g, i);
+    if (g.opened >= 9) scrSettle(g);
+    else gmMsg(`あと${9 - g.opened}マス`);
+  }
+  function scrRevealAll() {
+    const g = gm;
+    if (!g || !g.running || g.id !== 'scratch') return;
+    for (let i = 0; i < 9; i++) scrOpen(g, i);
+    scrSettle(g);
+  }
+
+  // --- ドンピシャ停止 ---
+  function timPlay() {
+    const g = roundStart();
+    if (!g) return;
+    g.stopped = false;
+    g.pos = 0;
+    g.t0 = performance.now();
+    $('#tbar').hidden = false;
+    showCtl(['tStop'], true);
+    setPlay('プレイ中', true);
+    gmMsg('印が中央に来たところで止めよう！');
+    const loop = (now) => {
+      if (g.stopped) return;
+      const sec = (now - g.t0) / 1000;
+      const ph = (sec * 1.6) % 2;
+      g.pos = (ph < 1 ? ph : 2 - ph) * 100;
+      const mk = $('#tmark');
+      if (mk) mk.style.left = g.pos.toFixed(1) + '%';
+      gmRaf = requestAnimationFrame(loop);
+    };
+    gmRaf = requestAnimationFrame(loop);
+  }
+  function timStop() {
+    const g = gm;
+    if (!g || !g.running || g.id !== 'timing' || g.stopped) return;
+    g.stopped = true;
+    if (gmRaf) cancelAnimationFrame(gmRaf);
+    gmRaf = 0;
+    const d = Math.abs(g.pos - 50);
+    let m = 0, text = 'はずれ…';
+    if (d <= 0.5) { m = 30; text = 'ドンピシャ！ ×30'; }
+    else if (d <= 3) { m = 4; text = 'ほぼ中央 ×4'; }
+    else if (d <= 8) { m = 1.2; text = 'まずまず ×1.2'; }
+    settle(g, g.bet * m, text);
+  }
+
+  // --- ハイ＆ロー ---
+  // 次の数字：当たり・はずれ・引き分けを確率で決める。端の数字では引き分けになる
+  function hlNext(higher, cur) {
+    const r = Math.random();
+    if (r >= 0.47 && r < 0.94) {
+      // はずれ
+      return higher ? (cur > 1 ? randInt(1, cur - 1) : cur) : (cur < 13 ? randInt(cur + 1, 13) : cur);
+    }
+    if (r < 0.47) {
+      // 当たり
+      return higher ? (cur < 13 ? randInt(cur + 1, 13) : cur) : (cur > 1 ? randInt(1, cur - 1) : cur);
+    }
+    return cur;
+  }
+  function hiPlay() {
+    const g = roundStart();
+    if (!g) return;
+    g.pot = g.bet;
+    g.streak = 0;
+    g.cur = randInt(1, 13);
+    $('#hCard').hidden = false;
+    $('#hInfo').hidden = false;
+    $('#hCtl').hidden = false;
+    setPlay('進行中', true);
+    hiRender(g);
+    gmMsg('次の数字は高い？ 低い？');
+  }
+  function hiRender(g) {
+    $('#hCard').textContent = g.cur;
+    $('#hInfo').textContent = `連勝 ${g.streak} ・ 回収できる額 ${fmt(Math.floor(g.pot))}円`;
+  }
+  function hiGuess(higher) {
+    const g = gm;
+    if (!g || !g.running || g.id !== 'high') return;
+    const next = hlNext(higher, g.cur);
+    if (next === g.cur) { settle(g, g.pot, '同じ数字で引き分け。賭け金は戻ります'); return; }
+    const win = higher ? next > g.cur : next < g.cur;
+    g.cur = next;
+    if (win) {
+      g.streak++;
+      g.pot = g.pot * 1.9;
+      hiRender(g);
+      gmMsg(`的中！ 連勝 ${g.streak}。回収するか、続けるか`);
+      beep(990, 0.1, 'triangle', 0.05);
+    } else {
+      hiRender(g);
+      settle(g, 0, `はずれ…（次の数字は${next}）`);
+    }
+  }
+  function hiCash() {
+    const g = gm;
+    if (!g || !g.running || g.id !== 'high') return;
+    if (g.streak === 0) { gmMsg('まだ当てていません。1回当てると回収できます'); return; }
+    settle(g, g.pot, `回収！ 連勝 ${g.streak}`);
+  }
+
+  // 画面を閉じるとき：進行中の勝負は安全な形で締める
+  function gmAbort() {
+    const g = gm;
+    if (g && g.running) {
+      if (g.id === 'timing') timStop();
+      else if (g.id === 'high' && g.streak > 0) hiCash();
+      else if (g.id === 'scratch') scrRevealAll();
+    }
+    if (gmRaf) cancelAnimationFrame(gmRaf);
+    gmRaf = 0;
+  }
+
+  function gmAct(t) {
+    const a = t.dataset.act;
+    if (a === 'open') gmStart(t.dataset.id);
+    else if (a === 'back') { gmAbort(); gmMenu(); }
+    else if (a === 'bet') { gmSel = +t.dataset.p; refreshBet(); }
+    else if (a === 'play') gmPlay();
+    else if (a === 'scr') scrReveal(+t.dataset.i);
+    else if (a === 'scr-all') scrRevealAll();
+    else if (a === 'stop') timStop();
+    else if (a === 'hi') hiGuess(t.dataset.h === '1');
+    else if (a === 'cash') hiCash();
+  }
+
+  function openGames() {
+    closeSheet();
+    closeLedger(false);
+    closeInvest();
+    gmOpen = true;
+    $('#games').classList.add('show');
+    $('#scrim').classList.add('show');
+    gmMenu();
+  }
+  function closeGames() {
+    if (!gmOpen) return;
+    gmAbort();
+    gmOpen = false;
+    $('#games').classList.remove('show');
+    syncScrim();
+  }
+  $('#btnGames').addEventListener('click', openGames);
+  $('#gmClose').addEventListener('click', closeGames);
+  $('#games').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-act]');
+    if (t) gmAct(t);
+  });
+
+  /* =====================================================
    * 描画
    * ===================================================== */
   function render() {
-    const money = fmt(Math.floor(shownMoney));
+    const money = moneyFull ? nf(Math.floor(shownMoney)) : fmtShort(shownMoney);
     const moneyEl = $('#money');
     moneyEl.textContent = money;
     fitMoney(money);
@@ -1042,6 +1522,12 @@
    * ===================================================== */
   let last = performance.now();
   let shownMoney = S.money;
+  let moneyFull = false;
+  $('#moneyBox').addEventListener('click', () => {
+    moneyFull = !moneyFull;
+    $('#moneyUnit').textContent = moneyFull ? '円 ▸略す' : '円 ▸全桁';
+    render();
+  });
   const pendingEarn = SHOPS.map(() => 0);
 
   // 所持金の表示が全桁で収まるよう文字サイズを自動調整

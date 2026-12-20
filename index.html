@@ -16,7 +16,7 @@
       </div>
       <div class="money" id="moneyBox">
         <span class="coin">¥</span>
-        <b id="money">0</b><small>円</small>
+        <b id="money">0</b><small id="moneyUnit">円 ▸全桁</small>
       </div>
       <div class="hud-r">
         <span class="rate" id="rate"></span>
@@ -51,6 +51,7 @@
     <footer class="dock">
       <button id="btnHelp" class="btn ghost">遊び方</button>
       <button id="btnLedger" class="btn ghost">決算書</button>
+      <button id="btnGames" class="btn ghost">ミニゲーム</button>
       <button id="btnPre" class="btn pre"><span>事業再編</span><small id="preSub"></small></button>
     </footer>
   </div>
@@ -120,6 +121,17 @@
       <button id="dNo" class="btn ok row">断る</button>
     </div>
   </div>
+
+  <aside class="sheet tall" id="games" aria-live="polite">
+    <div class="grip"></div>
+    <div class="sh-head">
+      <button id="gmBack" class="x back" data-act="back" aria-label="戻る" hidden>‹</button>
+      <span class="sh-ico">🎲</span>
+      <div class="sh-tx"><small>暇つぶし・一攫千金</small><h3 id="gmTitle">ミニゲーム</h3></div>
+      <button id="gmClose" class="x" aria-label="閉じる">×</button>
+    </div>
+    <div id="gmBody"></div>
+  </aside>
 
   <div class="fx" id="fx"></div>
   <script src="game.js"></script>
