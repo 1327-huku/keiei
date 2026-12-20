@@ -43,7 +43,10 @@
       <p id="story"></p>
     </section>
 
-    <div class="inv-bar" id="invBar" hidden></div>
+    <div class="inv-bar" id="invBar">
+      <button id="ivOpen" class="iv-open"><span>💼 資産運用</span><small id="ivSub"></small></button>
+      <div id="ivList"></div>
+    </div>
 
     <footer class="dock">
       <button id="btnHelp" class="btn ghost">遊び方</button>
@@ -76,6 +79,17 @@
       <button id="lgClose" class="x" aria-label="閉じる">×</button>
     </div>
     <div id="lgBody"></div>
+  </aside>
+
+  <aside class="sheet tall" id="invest" aria-live="polite">
+    <div class="grip"></div>
+    <div class="sh-head">
+      <span class="sh-ico">💼</span>
+      <div class="sh-tx"><small>リスクとリターンを比べて</small><h3>資産運用</h3></div>
+      <button id="ivClose" class="x" aria-label="閉じる">×</button>
+    </div>
+    <div id="ivStocks"></div>
+    <div id="ivBody"></div>
   </aside>
 
   <div class="modal" id="modal">

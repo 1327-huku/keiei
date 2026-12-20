@@ -19,6 +19,16 @@
   const OFFER_MIN_MONEY = 300;   // この所持金から怪しい男が来る
   const OFFER_GAP = [180, 360];  // 次の持ち込みまでの秒数（範囲）
   const MAX_DEALS = 2;           // 同時に運用できる件数
+  const HIST_LEN = 60;           // 株価の履歴（グラフの点の数）
+
+  // 株の銘柄。vol は1秒ごとの値動きの大きさ（大きいほど激しく動く）
+  const STOCK_DEFS = [
+    { name: '安定商事',       sector: '商社', base: 2000, vol: 0.007 },
+    { name: '屋台フーズ',     sector: '食品', base: 1200, vol: 0.012 },
+    { name: '黒川グループ',   sector: '大手', base: 3000, vol: 0.02 },
+    { name: 'ゆめ鉱業',       sector: '鉱山', base: 800,  vol: 0.035 },
+    { name: '月面ツーリズム', sector: '宇宙', base: 500,  vol: 0.05 },
+  ];
 
   // 運用の結果パターン：[確率, 倍率, 表示名]。倍率0は全額損失
   const DEAL_TIERS = {
@@ -127,6 +137,8 @@
       hist: keep.hist || [],         // 過去の期の記録
       inv: keep.inv || [],           // 運用中の投資
       invPL: 0,                      // 今期の投資損益
+      stocks: keep.stocks || makeStocks(), // 株（事業再編後も保有を引き継ぐ）
+      stockPL: 0,                    // 今期の株の実現損益
       offerAt: keep.offerAt || 0,    // 次に怪しい男が来る時刻
       dealsSeen: keep.dealsSeen || 0,
       last: Date.now(),
@@ -159,6 +171,16 @@
   S.invPL = +S.invPL || 0;
   S.offerAt = +S.offerAt || 0;
   S.dealsSeen = +S.dealsSeen || 0;
+  S.stockPL = +S.stockPL || 0;
+  S.stocks = Array.isArray(S.stocks) && S.stocks.length === STOCK_DEFS.length
+    ? S.stocks.map((st, k) => ({
+        id: k,
+        price: +st.price || STOCK_DEFS[k].base,
+        hist: Array.isArray(st.hist) && st.hist.length ? st.hist.slice(-HIST_LEN) : [STOCK_DEFS[k].base],
+        n: +st.n || 0,
+        avg: +st.avg || 0,
+      }))
+    : makeStocks();
   if (typeof S.snd !== 'boolean') S.snd = true;
 
   /* =====================================================
@@ -416,9 +438,11 @@
    * ===================================================== */
   let sheetI = -1;
   let ledgerOpen = false;
+  let ivOpen = false;
 
   function openSheet(i) {
     closeLedger(false);
+    closeInvest();
     sheetI = i;
     $('#sheet').classList.add('show');
     $('#scrim').classList.add('show');
@@ -431,6 +455,7 @@
   }
   function openLedger() {
     closeSheet();
+    closeInvest();
     ledgerOpen = true;
     $('#ledger').classList.add('show');
     $('#scrim').classList.add('show');
@@ -442,11 +467,11 @@
     if (sync !== false) syncScrim();
   }
   function syncScrim() {
-    $('#scrim').classList.toggle('show', ledgerOpen || sheetI >= 0);
+    $('#scrim').classList.toggle('show', ledgerOpen || sheetI >= 0 || ivOpen);
   }
   $('#shClose').addEventListener('click', closeSheet);
   $('#lgClose').addEventListener('click', () => closeLedger());
-  $('#scrim').addEventListener('click', () => { closeSheet(); closeLedger(); });
+  $('#scrim').addEventListener('click', () => { closeSheet(); closeLedger(); closeInvest(); });
   $('#btnLedger').addEventListener('click', openLedger);
 
   $('#shOpen').addEventListener('click', () => {
@@ -597,6 +622,7 @@
       `</table></div>` +
       `<p class="lg-note">売上は作業と従業員の収入の合計、投資は開店・拡張・雇用の費用です。</p>` +
       `<p class="lg-note">怪しい男の投資損益（今期）：<b class="${S.invPL >= 0 ? 'pos' : 'neg'}">${S.invPL >= 0 ? '+' : '−'}${fmt(Math.abs(S.invPL))}円</b>　運用中 ${S.inv.length}件</p>` +
+      `<p class="lg-note">株の実現損益（今期）：<b class="${S.stockPL >= 0 ? 'pos' : 'neg'}">${S.stockPL >= 0 ? '+' : '−'}${fmt(Math.abs(Math.round(S.stockPL)))}円</b></p>` +
       (hist ? `<h4 style="margin:14px 0 0;font-size:13px">過去の期</h4>${hist}` : '');
   }
 
@@ -611,7 +637,7 @@
     const hist = S.hist.concat([{ sales, spend: spent, fame: g, pl: S.invPL }]).slice(-20);
     S = freshState({
       total: S.total, fame: S.fame + g, chapter: S.chapter, tut: true, snd: S.snd, hist,
-      inv: S.inv, offerAt: S.offerAt, dealsSeen: S.dealsSeen,
+      inv: S.inv, offerAt: S.offerAt, dealsSeen: S.dealsSeen, stocks: S.stocks,
     });
     closeSheet();
     closeLedger();
@@ -648,6 +674,9 @@
    * 結果は運用の開始時に決まるが、終わるまで表示されない
    * ===================================================== */
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  function makeStocks() {
+    return STOCK_DEFS.map((d, k) => ({ id: k, price: d.base, hist: [d.base], n: 0, avg: 0 }));
+  }
   let pendingDeal = null;
 
   function scheduleOffer() {
@@ -694,25 +723,215 @@
     pendingDeal = null;
   }
   $('#dNo').addEventListener('click', () => { closeOffer(); scheduleOffer(); });
+  // 投資を実行する（怪しい男の話からでも、資産運用の一覧からでも同じ処理）
+  function invest(p, pct) {
+    const amt = Math.floor(S.money * pct);
+    if (amt < INVEST_MIN || amt > S.money || S.inv.length >= MAX_DEALS) return false;
+    const t = DEAL_TIERS[p.tier];
+    const o = drawOutcome(p.tier);
+    S.money -= amt;
+    S.inv.push({ name: p.name, tier: p.tier, amt, mult: o[1], label: o[2], endAt: Date.now() + t.dur * 1000 });
+    S.dealsSeen++;
+    beep(520, 0.12, 'triangle', 0.05);
+    floatAt(innerWidth / 2, innerHeight * 0.4, `💼 ${fmt(amt)}円を運用`, 'gold');
+    save();
+    render();
+    return true;
+  }
   document.querySelectorAll('.amt').forEach((b) => {
     b.addEventListener('click', () => {
       if (!pendingDeal) return;
-      const amt = Math.floor(S.money * (+b.dataset.p));
-      if (amt < INVEST_MIN || amt > S.money || S.inv.length >= MAX_DEALS) return;
-      const o = drawOutcome(pendingDeal.tier);
-      const t = DEAL_TIERS[pendingDeal.tier];
-      S.money -= amt;
-      S.inv.push({ name: pendingDeal.name, tier: pendingDeal.tier, amt, mult: o[1], label: o[2], endAt: Date.now() + t.dur * 1000 });
-      S.dealsSeen++;
-      closeOffer();
-      scheduleOffer();
-      beep(520, 0.12, 'triangle', 0.05);
-      const c = { x: innerWidth / 2, y: innerHeight * 0.4 };
-      floatAt(c.x, c.y, `💼 ${fmt(amt)}円を運用`, 'gold');
-      save();
-      render();
+      if (invest(pendingDeal, +b.dataset.p)) { closeOffer(); scheduleOffer(); }
     });
   });
+
+  // 資産運用の一覧（いつでも開ける）
+  let ivBuilt = false;
+  /* ---------- 株式市場 ---------- */
+  let newsLog = [];
+  let stocksBuilt = false;
+  let stockAcc = 0;
+
+  function gauss() {
+    const u = 1 - Math.random(), v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+  // 1秒ぶんの値動き（ときどき大きなニュースで急騰・急落する）
+  function tickStocks(withNews) {
+    S.stocks.forEach((st, k) => {
+      const d = STOCK_DEFS[k];
+      const pull = -0.01 * Math.log(st.price / d.base);      // 基準価格へ少しずつ戻る
+      let ret = d.vol * gauss() + pull;
+      if (withNews !== false && Math.random() < 0.01) {
+        const jump = (Math.random() < 0.5 ? -1 : 1) * (0.15 + Math.random() * 0.2);
+        ret += jump;
+        newsLog.unshift(`📰 ${d.name}が${jump > 0 ? '急騰' : '急落'}（${jump > 0 ? '+' : ''}${Math.round(jump * 100)}%）`);
+        newsLog = newsLog.slice(0, 5);
+      }
+      st.price = Math.max(10, st.price * Math.exp(ret));
+      st.hist.push(st.price);
+      if (st.hist.length > HIST_LEN) st.hist.shift();
+    });
+  }
+  function buyStock(k, pct) {
+    const st = S.stocks[k];
+    const n = Math.floor(S.money * pct / st.price);
+    if (n < 1) return;
+    const cost = n * st.price;
+    S.money -= cost;
+    st.avg = (st.avg * st.n + cost) / (st.n + n);
+    st.n += n;
+    beep(700, 0.08, 'triangle', 0.05);
+    save();
+    render();
+  }
+  function sellStock(k, pct) {
+    const st = S.stocks[k];
+    const n = pct >= 1 ? st.n : Math.floor(st.n * pct);
+    if (n < 1) return;
+    S.money += n * st.price;
+    S.stockPL += (st.price - st.avg) * n;
+    st.n -= n;
+    if (st.n === 0) st.avg = 0;
+    beep(880, 0.08, 'triangle', 0.05);
+    save();
+    render();
+  }
+  function buildStocks() {
+    stocksBuilt = true;
+    $('#ivStocks').innerHTML =
+      '<h4 class="sec">株式市場 <small>値動きが大きい銘柄もあります</small></h4>' +
+      '<div class="news" id="stNews"></div>' +
+      STOCK_DEFS.map((d, k) =>
+        `<div class="stk" data-k="${k}">` +
+        `<div class="stk-h"><div><b>${d.name}</b><small>${d.sector}</small></div>` +
+        `<div class="stk-px"><b class="px"></b><span class="chg"></span></div></div>` +
+        `<svg class="spark" viewBox="0 0 100 36" preserveAspectRatio="none"><polyline points=""/></svg>` +
+        `<div class="own"></div>` +
+        `<div class="amt-row4">` +
+        `<button class="btn ghost sb" data-a="buy" data-p="0.1"></button>` +
+        `<button class="btn ghost sb" data-a="buy" data-p="0.5"></button>` +
+        `<button class="btn ghost sb" data-a="sell" data-p="0.5"></button>` +
+        `<button class="btn ghost sb" data-a="sell" data-p="1"></button>` +
+        `</div></div>`
+      ).join('');
+    $('#ivStocks').querySelectorAll('.stk').forEach((card) => {
+      const k = +card.dataset.k;
+      card.querySelectorAll('.sb').forEach((b) => {
+        b.addEventListener('click', () => {
+          const p = +b.dataset.p;
+          if (b.dataset.a === 'buy') buyStock(k, p); else sellStock(k, p);
+        });
+      });
+    });
+  }
+  function renderStocks() {
+    if (!stocksBuilt) return;
+    S.stocks.forEach((st, k) => {
+      const card = document.querySelector(`#ivStocks .stk[data-k="${k}"]`);
+      if (!card) return;
+      const first = st.hist[0] || st.price;
+      const chg = (st.price - first) / first * 100;
+      const up = chg >= 0;
+      card.querySelector('.px').textContent = fmt(Math.round(st.price)) + '円';
+      const c = card.querySelector('.chg');
+      c.textContent = (up ? '+' : '') + chg.toFixed(1) + '%';
+      c.className = 'chg ' + (up ? 'pos' : 'neg');
+      const svg = card.querySelector('.spark');
+      svg.classList.toggle('up', up);
+      svg.classList.toggle('down', !up);
+      const h = st.hist;
+      const mn = Math.min(...h), mx = Math.max(...h), span = (mx - mn) || 1;
+      const pts = h.map((v, j) => {
+        const x = h.length > 1 ? (j / (h.length - 1)) * 100 : 50;
+        const y = 33 - ((v - mn) / span) * 30;
+        return x.toFixed(1) + ',' + y.toFixed(1);
+      }).join(' ');
+      card.querySelector('polyline').setAttribute('points', pts);
+
+      const own = card.querySelector('.own');
+      if (st.n > 0) {
+        const val = st.n * st.price;
+        const pl = (st.price - st.avg) * st.n;
+        own.innerHTML = `保有 <b>${fmt(st.n)}株</b> ・ 評価額 <b>${fmt(Math.round(val))}円</b> ・ 損益 <b class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${fmt(Math.round(Math.abs(pl)))}円</b>`;
+      } else {
+        own.textContent = '保有なし';
+      }
+
+      const bb = card.querySelectorAll('.sb');
+      [0.1, 0.5].forEach((p, j) => {
+        const n = Math.floor(S.money * p / st.price);
+        bb[j].textContent = `買 ${p * 100}%（${n}株）`;
+        bb[j].disabled = n < 1;
+      });
+      const sellHalf = Math.floor(st.n * 0.5);
+      bb[2].textContent = `売 半分（${sellHalf}株）`;
+      bb[2].disabled = sellHalf < 1;
+      bb[3].textContent = `全売却（${st.n}株）`;
+      bb[3].disabled = st.n < 1;
+    });
+    const nw = $('#stNews');
+    const html = newsLog.length ? newsLog.map((t) => `<div>${t}</div>`).join('') : '<div class="mute">ニュースはまだありません</div>';
+    if (nw && nw.dataset.h !== html) { nw.innerHTML = html; nw.dataset.h = html; }
+  }
+
+  function openInvest() {
+    closeSheet();
+    closeLedger(false);
+    ivOpen = true;
+    $('#invest').classList.add('show');
+    $('#scrim').classList.add('show');
+    if (!ivBuilt) buildInvest();
+    if (!stocksBuilt) buildStocks();
+    renderInvest();
+  }
+  function closeInvest() {
+    ivOpen = false;
+    $('#invest').classList.remove('show');
+    syncScrim();
+  }
+  function buildInvest() {
+    ivBuilt = true;
+    $('#ivBody').innerHTML =
+      '<p class="iv-note">いつでも運用できます。結果は運用が終わるまでわかりません。損をすることもあります。</p>' +
+      DEAL_PITCH.map((p, k) => {
+        const t = DEAL_TIERS[p.tier];
+        const top = Math.max(...t.odds.map((o) => o[1]));
+        const bust = t.odds.filter((o) => o[1] === 0).reduce((a, o) => a + o[0], 0);
+        const avg = t.odds.reduce((a, o) => a + o[0] * o[1], 0);
+        return `<div class="prod">` +
+          `<div class="prod-h"><b>${p.name}</b><span class="risk">${'★'.repeat(t.risk)}${'☆'.repeat(3 - t.risk)}</span></div>` +
+          `<p class="prod-t">${p.talk}</p>` +
+          `<div class="prod-m"><span>運用 ${t.dur}秒</span><span>平均 ×${avg.toFixed(2)}</span><span>最大 ×${top}</span><span>全損 ${Math.round(bust * 100)}%</span></div>` +
+          `<div class="amt-row">` +
+          [0.1, 0.25, 0.5].map((pc) => `<button class="btn ghost iv-amt" data-k="${k}" data-p="${pc}"></button>`).join('') +
+          `</div></div>`;
+      }).join('');
+    document.querySelectorAll('.iv-amt').forEach((b) => {
+      b.addEventListener('click', () => {
+        const pc = +b.dataset.p;
+        invest(DEAL_PITCH[+b.dataset.k], pc);
+      });
+    });
+  }
+  function renderInvest() {
+    if (!ivOpen) return;
+    renderStocks();
+    if (!ivBuilt) return;
+    const full = S.inv.length >= MAX_DEALS;
+    document.querySelectorAll('.iv-amt').forEach((b) => {
+      const pc = +b.dataset.p;
+      const amt = Math.floor(S.money * pc);
+      b.textContent = `${Math.round(pc * 100)}%（${fmt(amt)}円）`;
+      b.disabled = amt < INVEST_MIN || full;
+    });
+    const note = $('#ivBody .iv-note');
+    if (note) note.textContent = full
+      ? `運用は最大${MAX_DEALS}件までです。結果が出るまでお待ちください。`
+      : `いつでも運用できます（いま${S.inv.length}件 / 最大${MAX_DEALS}件）。結果は運用が終わるまでわかりません。`;
+  }
+  $('#ivOpen').addEventListener('click', openInvest);
+  $('#ivClose').addEventListener('click', closeInvest);
 
   function checkOffer() {
     if (pendingDeal || $('#deal').classList.contains('show')) return;
@@ -744,10 +963,9 @@
   }
 
   function renderInv() {
-    const bar = $('#invBar');
-    if (!S.inv.length) { bar.hidden = true; bar.innerHTML = ''; return; }
-    bar.hidden = false;
-    bar.innerHTML = S.inv.map((d) => {
+    $('#ivSub').textContent = S.inv.length ? `運用中 ${S.inv.length}件 ・ タップで一覧` : 'いつでも投資できます';
+    const list = $('#ivList');
+    const html = S.inv.map((d) => {
       const total = DEAL_TIERS[d.tier].dur * 1000;
       const left = Math.max(0, d.endAt - Date.now());
       const pct = (100 * (1 - left / total)).toFixed(1);
@@ -756,6 +974,7 @@
         `<div class="dbar"><i style="width:${pct}%"></i></div>` +
         `<span class="da">${fmt(d.amt)}円</span></div>`;
     }).join('');
+    if (list.dataset.h !== html) { list.innerHTML = html; list.dataset.h = html; }
   }
 
   /* =====================================================
@@ -814,6 +1033,7 @@
 
     renderSheet();
     renderInv();
+    renderInvest();
     if (ledgerOpen) renderLedger();
   }
 
@@ -825,16 +1045,14 @@
   const pendingEarn = SHOPS.map(() => 0);
 
   // 所持金の表示が全桁で収まるよう文字サイズを自動調整
+  // 文字サイズは桁数の段階でだけ切り替える（1桁ごとに変えると画面がぴょこぴょこ動くため）
+  let moneySize = '';
   function fitMoney(text) {
-    const el = $('#money');
-    if (el.dataset.t === text) return;
-    el.dataset.t = text;
-    let size = 22;
-    el.style.fontSize = size + 'px';
-    while (el.scrollWidth > el.clientWidth + 1 && size > 11) {
-      size--;
-      el.style.fontSize = size + 'px';
-    }
+    const len = text.length;
+    const size = len <= 10 ? '22px' : len <= 13 ? '18px' : '15px';
+    if (size === moneySize) return;
+    moneySize = size;
+    $('#money').style.fontSize = size;
   }
 
   // 従業員の稼ぎを店ごとにまとめて「+○○」と表示
@@ -869,6 +1087,8 @@
         }
       });
     }
+    stockAcc += dt;
+    while (stockAcc >= 1) { stockAcc -= 1; tickStocks(true); }
     shownMoney += (S.money - shownMoney) * Math.min(1, dt * 6);
     if (Math.abs(S.money - shownMoney) < 1 || S.money < shownMoney) shownMoney = S.money;
     uiAcc += dt;
@@ -886,6 +1106,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
   const away = Math.min((Date.now() - (S.last || Date.now())) / 1000, AWAY_MAX);
+  for (let k = 0, n = Math.min(Math.floor(away), 600); k < n; k++) tickStocks(false);
   if (S.tut && away > 60 && perSec() > 0) {
     const x = perSec() * away * AWAY_RATE;
     S.shops.forEach((s, i) => {
