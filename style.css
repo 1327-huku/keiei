@@ -468,3 +468,27 @@ button { font: inherit; cursor: pointer; touch-action: manipulation; }
 }
 
 .gear[hidden] { display: none; }
+
+/* ---- v5: 未開店の価格を建物に表示、開店済みボタン、読みやすさの調整 ---- */
+.lbl[hidden] { display: none; }
+.lbl .nm { font-size: 11.5px; }
+.site .price {
+  position: absolute;
+  left: -10%; right: -10%;
+  bottom: 9%;
+  text-align: center;
+  font-size: calc(var(--tw) * 0.14);
+  font-weight: 900;
+  color: #8a6a35;
+  white-space: nowrap;
+  z-index: 3;
+}
+.site:not(.closed) .price { display: none; }
+.site.closed .ic { top: 20%; }
+.site.closed .body { border-color: #d8bd87; }
+.btn.done, .btn.done:disabled {
+  background: #d9efdc;
+  color: #3d7a4a;
+  box-shadow: none;
+  cursor: default;
+}

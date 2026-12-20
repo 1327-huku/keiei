@@ -263,8 +263,9 @@
   const isleSide = $('#isleSide');
   const cells = [];
 
+  const SP = 1.2; // 区画どうしの間隔（大きいほど建物が重ならず見やすい）
   function isoPt(TW, c, r) {
-    return { x: (c - r) * TW / 2, y: (c + r) * TW / 4 };
+    return { x: (c - r) * TW / 2 * SP, y: (c + r) * TW / 4 * SP };
   }
   function geom(TW) {
     const pts = [
@@ -334,7 +335,7 @@
       if (!isPark) {
         const site = document.createElement('div');
         site.className = 'site closed';
-        site.innerHTML = '<div class="body"></div><span class="ic"></span><div class="shadow"></div>';
+        site.innerHTML = '<div class="body"></div><span class="ic"></span><span class="price"></span><div class="shadow"></div>';
         board.appendChild(site);
 
         const lbl = document.createElement('div');
@@ -352,6 +353,7 @@
         r.lbl = lbl;
         r.gear = gear;
         r.ic = site.querySelector('.ic');
+        r.price = site.querySelector('.price');
         r.nm = lbl.querySelector('.nm');
         r.st = lbl.querySelector('.st');
 
@@ -515,6 +517,7 @@
     const info = $('#shInfo'), note = $('#shNote'), sub = $('#shSub');
 
     if (!s.open) {
+      op.classList.remove('done');
       sub.textContent = '未開店';
       info.innerHTML = '<p class="sub-info">この区画はまだ開店していません。</p>';
       op.hidden = false;
@@ -527,7 +530,10 @@
     }
 
     sub.textContent = `Lv${s.lv} ・ 営業中`;
-    op.hidden = true;
+    op.hidden = false;
+    op.textContent = '✓ 開店済み';
+    op.disabled = true;
+    op.classList.add('done');
     up.hidden = false;
     hire.hidden = false;
     info.innerHTML =
@@ -633,8 +639,9 @@
         r.painted = true;
       }
       r.ic.textContent = s.open ? d.i : '🔒';
-      r.lbl.classList.toggle('closed', !s.open);
-      r.nm.textContent = s.open ? `${d.s} ・ Lv${s.lv}` : `${fmt(d.cost)}円`;
+      r.lbl.hidden = !s.open;
+      r.price.textContent = s.open ? '' : `${fmt(d.cost)}円`;
+      r.nm.textContent = s.open ? `${d.s} ・ Lv${s.lv}` : '';
       r.st.textContent = s.open ? `👤 ${s.staff}` : '';
       r.gear.hidden = !s.open;
     });
