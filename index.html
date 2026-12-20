@@ -8,59 +8,71 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="hud">
-    <div class="rank">
-      <div class="rank-ico" id="rankIcon">🏪</div>
-      <div><small>ランク</small><b id="rankName">屋台主</b></div>
-    </div>
-    <div class="money" id="moneyBox">
-      <span class="coin">🪙</span>
-      <b id="money">0</b><small>円</small>
-    </div>
-    <div class="hud-r">
-      <div class="rate" id="rate"></div>
-      <button id="btnSound" class="snd" aria-label="効果音の切り替え">🔊</button>
-    </div>
-  </header>
+  <div class="app">
+    <header class="hud">
+      <div class="rank">
+        <div class="rank-ico" id="rankIcon">🏪</div>
+        <div class="rank-tx"><small>ランク</small><b id="rankName">屋台主</b></div>
+      </div>
+      <div class="money card-money" id="moneyBox">
+        <span class="coin">¥</span>
+        <b id="money">0</b><small>円</small>
+      </div>
+      <div class="hud-r">
+        <span class="rate" id="rate"></span>
+        <button id="btnSound" class="snd" aria-label="効果音の切り替え">🔊</button>
+      </div>
+    </header>
 
-  <section class="goal">
-    <div class="goal-t"><b id="gT"></b><span id="gP"></span></div>
-    <div class="meter"><i id="gBar"></i></div>
-    <small id="gS"></small>
-  </section>
+    <section class="goal card">
+      <div class="goal-h">
+        <span class="chip">NEXT</span>
+        <b id="gT"></b>
+        <span id="gP"></span>
+      </div>
+      <div class="meter"><i id="gBar"></i></div>
+      <small id="gS"></small>
+    </section>
 
-  <main class="stage">
-    <div class="board" id="board"></div>
-    <div class="labels" id="labels"></div>
-  </main>
+    <main class="stage" id="stage">
+      <div class="board" id="board">
+        <div class="isle-side" id="isleSide"></div>
+        <div class="isle" id="isle"></div>
+      </div>
+    </main>
 
-  <div class="story" id="story"></div>
+    <section class="story card">
+      <span class="chap" id="chap">序章</span>
+      <p id="story"></p>
+    </section>
 
-  <footer class="dock">
-    <button id="btnHelp" class="btn sub">遊び方</button>
-    <button id="btnPre" class="btn">事業再編</button>
-  </footer>
+    <footer class="dock">
+      <button id="btnHelp" class="btn ghost">遊び方</button>
+      <button id="btnPre" class="btn pre"><span>事業再編</span><small id="preSub"></small></button>
+    </footer>
+  </div>
 
   <div class="scrim" id="scrim"></div>
   <aside class="sheet" id="sheet" aria-live="polite">
     <div class="grip"></div>
     <div class="sh-head">
-      <h3 id="shTitle"></h3>
+      <span class="sh-ico" id="shIco"></span>
+      <div class="sh-tx"><small id="shSub"></small><h3 id="shTitle"></h3></div>
       <button id="shClose" class="x" aria-label="閉じる">×</button>
     </div>
-    <p class="info" id="shInfo"></p>
-    <button id="shOpen" class="btn ok" hidden></button>
-    <button id="shUp" class="btn" hidden></button>
-    <button id="shHire" class="btn ok" hidden></button>
+    <div id="shInfo"></div>
+    <button id="shOpen" class="btn ok row" hidden></button>
+    <button id="shUp" class="btn row" hidden></button>
+    <button id="shHire" class="btn ok row" hidden></button>
     <p class="note" id="shNote"></p>
   </aside>
 
   <div class="modal" id="modal">
-    <div class="card">
+    <div class="card-m">
       <h2 id="mTitle"></h2>
       <div id="mBody"></div>
-      <button id="mOk" class="btn ok">OK</button>
-      <button id="mCancel" class="btn sub" hidden>やめる</button>
+      <button id="mOk" class="btn ok row">OK</button>
+      <button id="mCancel" class="btn ghost row" hidden>やめる</button>
     </div>
   </div>
 

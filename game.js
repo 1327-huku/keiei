@@ -4,17 +4,20 @@
   /* =====================================================
    * 調整用の定数（ここを変えるとバランスが変わります）
    * ===================================================== */
-  const KEY = 'yatai-tycoon-v3';
-  const MAX_STAFF = 20;        // 1店あたりの従業員上限
-  const HIRE_LV = 3;           // 従業員を雇える最低レベル
-  const AWAY_MAX = 4 * 3600;   // 離れていた時間の上限（秒）
-  const AWAY_RATE = 0.5;       // 離れている間の効率
-  const TAP_MULT = 2;          // 作業1回の基本倍率
-  const STAFF_RATE = 0.6;      // 従業員1人の毎秒倍率
-  const LV_GROWTH = 1.55;      // 拡張コストの伸び率
-  const HIRE_GROWTH = 1.5;     // 雇用コストの伸び率
-  const PRESTIGE_AT = 1e8;     // 事業再編に必要な今期の稼ぎ（1億円）
-  const FAME_BONUS = 0.25;     // 名声1につく収入ボーナス
+  const KEY = 'yatai-tycoon-v3';   // 前の版の進行を引き継ぐためキーは据え置き
+  const MAX_STAFF = 20;
+  const HIRE_LV = 3;
+  const AWAY_MAX = 4 * 3600;
+  const AWAY_RATE = 0.5;
+  const TAP_MULT = 2;
+  const STAFF_RATE = 0.6;
+  const LV_GROWTH = 1.55;
+  const HIRE_GROWTH = 1.5;
+  const PRESTIGE_AT = 1e8;
+  const FAME_BONUS = 0.25;
+
+  const COLS = 4, ROWS = 3, LABEL_PAD = 56;
+  const ISL = { c0: -0.8, c1: COLS - 0.2, r0: -0.8, r1: ROWS - 0.2 };
 
   /* =====================================================
    * データ
@@ -29,15 +32,9 @@
     { n: '花屋さん',           s: '花屋',       i: '💐', c: '#f5a6a6', cost: 2e7,  b: 1000 },
     { n: '私立幼稚園',         s: '幼稚園',     i: '🧸', c: '#ffd47e', cost: 2e8,  b: 4000 },
     { n: '病院',               s: '病院',       i: '🏥', c: '#9fe3d2', cost: 2e9,  b: 2e4 },
-    { n: '老人ホーム',         s: '老人ホーム', i: '🏡', c: '#bfe6a0', cost: 2e10, b: 1e5 },
+    { n: '老人ホーム',         s: 'ホーム',     i: '🏡', c: '#bfe6a0', cost: 2e10, b: 1e5 },
     { n: 'ホテル',             s: 'ホテル',     i: '🏨', c: '#93c9f2', cost: 2e11, b: 6e5 },
   ];
-  SHOPS.forEach((d) => {
-    d.d1 = shade(d.c, 0.82);
-    d.d2 = shade(d.c, 0.66);
-    d.d3 = shade(d.c, 0.5);
-  });
-  const CELLS = 12; // 11店 + 公園1マス
 
   const RANKS = [
     [0,    '🏪', '屋台主'],
@@ -59,11 +56,11 @@
   ];
 
   const TUT = [
-    ['店をタップしよう', '開店している店の建物をタップすると、作業をしてお金が手に入ります。まずは何度もタップして資金を貯めましょう。'],
-    ['店を育てよう', '店の左上の⚙を押すと管理画面が開きます。「拡張」でレベルが上がり、作業で入るお金と毎秒の収入が増えます。'],
+    ['店をタップしよう', '開店している店をタップすると、作業をしてお金が手に入ります。まずは何度もタップして資金を貯めましょう。'],
+    ['店を育てよう', '店の上の⚙を押すと管理画面が開きます。「拡張」でレベルが上がり、作業と毎秒の収入が増えます。'],
     ['従業員を雇おう', `店のレベルが${HIRE_LV}以上になると「雇う」ができます。従業員は、あなたが何もしなくても毎秒お金を稼いでくれます。`],
-    ['店を増やそう', '🔒のマスをタップすると、お店を開けます。貯まったお金で、好きな店から順に開店しましょう。'],
-    ['大富豪を目指そう', '画面下の「事業再編」で名声を得ると、全収入が上がります。ストーリーが進むと、最後は大富豪です！'],
+    ['店を増やそう', '🔒の区画をタップすると、お店を開けます。貯まったお金で、好きな店から順に開店しましょう。'],
+    ['大富豪を目指そう', '下の「事業再編」で名声を得ると、全収入が上がります。ストーリーが進むと、最後は大富豪です！'],
   ];
 
   /* =====================================================
@@ -71,7 +68,7 @@
    * ===================================================== */
   const $ = (s) => document.querySelector(s);
 
-  // 日本の単位で表示：1万未満はそのまま、以上は「1億2345万」のように上の2単位まで
+  // 日本の単位表記：1万未満はそのまま、以上は「1億2,345万」のように上の2単位まで
   const UNITS = [[1e16, '京'], [1e12, '兆'], [1e8, '億'], [1e4, '万']];
   function fmt(n) {
     n = Math.floor(n);
@@ -95,12 +92,12 @@
     return String(n);
   }
 
-  function shade(hex, f) {
+  // f<1 で暗く、f>1 で白に寄せて明るくする
+  function mix(hex, f) {
     const n = parseInt(hex.slice(1), 16);
-    const r = Math.round(((n >> 16) & 255) * f);
-    const g = Math.round(((n >> 8) & 255) * f);
-    const b = Math.round((n & 255) * f);
-    return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+    const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) =>
+      f <= 1 ? Math.round(v * f) : Math.round(v + (255 - v) * (f - 1)));
+    return '#' + ch.map((v) => v.toString(16).padStart(2, '0')).join('');
   }
 
   /* =====================================================
@@ -110,8 +107,8 @@
     keep = keep || {};
     return {
       money: 0,
-      run: 0,                       // 今期（事業再編以降）の稼ぎ
-      total: keep.total || 0,       // 通算（ストーリー・ランク判定用）
+      run: 0,
+      total: keep.total || 0,
       fame: keep.fame || 0,
       chapter: keep.chapter || 0,
       tut: !!keep.tut,
@@ -124,12 +121,12 @@
     try {
       const v = JSON.parse(localStorage.getItem(KEY));
       if (v && Array.isArray(v.shops) && v.shops.length === SHOPS.length) return v;
-    } catch (e) { /* 壊れたデータは無視して新規開始 */ }
+    } catch (e) { /* 壊れたデータは新規扱い */ }
     return null;
   }
   function save() {
     S.last = Date.now();
-    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* 保存できない環境では無視 */ }
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* 保存不可の環境では無視 */ }
   }
 
   let S = load() || freshState();
@@ -155,7 +152,7 @@
   }
 
   /* =====================================================
-   * 効果音（Web Audio・ユーザー操作後のみ鳴る）
+   * 効果音
    * ===================================================== */
   let audio = null;
   function beep(freq, dur, type, vol) {
@@ -175,7 +172,10 @@
       o.stop(t + dur);
     } catch (e) { /* 音が使えない環境では無視 */ }
   }
-  function coinSound() { beep(1320, 0.07, 'triangle', 0.06); setTimeout(() => beep(1760, 0.09, 'triangle', 0.05), 50); }
+  function coinSound() {
+    beep(1320, 0.07, 'triangle', 0.06);
+    setTimeout(() => beep(1760, 0.09, 'triangle', 0.05), 50);
+  }
 
   /* =====================================================
    * モーダル（キュー式）
@@ -238,85 +238,145 @@
     const low = sh.findIndex((s) => s.open && s.lv < HIRE_LV);
     if (low >= 0) {
       const c = lvCost(low);
-      return { t: `目標：「${SHOPS[low].s}」をレベル${HIRE_LV}に`, s: `⚙→「拡張」${fmt(c)}円`, r: S.money / c };
+      return { t: `「${SHOPS[low].s}」をレベル${HIRE_LV}に`, s: `⚙ →「拡張」${fmt(c)}円`, r: S.money / c };
     }
     const hireI = sh.findIndex((s) => s.open && s.lv >= HIRE_LV);
     if (sh.every((s) => s.staff === 0) && hireI >= 0) {
       const c = hireCost(hireI);
-      return { t: '目標：従業員を1人雇おう', s: `「${SHOPS[hireI].s}」の⚙→「雇う」${fmt(c)}円`, r: S.money / c };
+      return { t: '従業員を1人雇おう', s: `「${SHOPS[hireI].s}」の⚙ →「雇う」${fmt(c)}円`, r: S.money / c };
     }
     const nx = sh.findIndex((s) => !s.open);
     if (nx >= 0) {
       const c = SHOPS[nx].cost;
-      return { t: `目標：「${SHOPS[nx].s}」を開店しよう`, s: `開店費用 ${fmt(c)}円`, r: S.money / c };
+      return { t: `「${SHOPS[nx].s}」を開店しよう`, s: `開店費用 ${fmt(c)}円`, r: S.money / c };
     }
-    return { t: '全店開店！ おめでとうございます', s: '事業再編で名声を得て、さらに稼ごう', r: 1 };
+    return { t: '全店開店！ おめでとう', s: '事業再編で名声を得て、さらに稼ごう', r: 1 };
   }
 
   /* =====================================================
-   * 盤面の組み立て
+   * 島（アイソメトリック）の組み立て
+   * 盤面は傾けず、座標計算で菱形に並べる。建物は立ったまま表示される。
    * ===================================================== */
+  const stage = $('#stage');
   const board = $('#board');
-  const labels = $('#labels');
+  const isle = $('#isle');
+  const isleSide = $('#isleSide');
   const cells = [];
 
-  // 文字や⚙は、傾いた盤面の外（平面の層）に置く。傾きの影響を受けず読みやすい。
-  function layout() {
-    const base = labels.getBoundingClientRect();
+  function isoPt(TW, c, r) {
+    return { x: (c - r) * TW / 2, y: (c + r) * TW / 4 };
+  }
+  function geom(TW) {
+    const pts = [
+      isoPt(TW, ISL.c0, ISL.r0), isoPt(TW, ISL.c1, ISL.r0),
+      isoPt(TW, ISL.c1, ISL.r1), isoPt(TW, ISL.c0, ISL.r1),
+    ];
+    const minX = Math.min(...pts.map((p) => p.x)), maxX = Math.max(...pts.map((p) => p.x));
+    const minY = Math.min(...pts.map((p) => p.y)), maxY = Math.max(...pts.map((p) => p.y));
+    const top = TW * 0.85;
+    return {
+      W: maxX - minX,
+      H: maxY - minY + top,
+      ox: -minX,
+      oy: -minY + top,
+      corners: pts.map((p) => ({ x: p.x - minX, y: p.y - minY + top })),
+    };
+  }
+
+  function fitBoard() {
+    const g1 = geom(1);
+    const sw = stage.clientWidth - 16;
+    const sh = stage.clientHeight - LABEL_PAD;
+    const TW = Math.max(44, Math.min(124, sw / g1.W, sh / g1.H));
+    const g = geom(TW);
+    const TH = TW / 2;
+
+    board.style.width = g.W + 'px';
+    board.style.height = (g.H + LABEL_PAD) + 'px';
+    board.style.setProperty('--tw', TW + 'px');
+
+    isle.style.clipPath = 'polygon(' + g.corners.map((p) => `${p.x.toFixed(1)}px ${p.y.toFixed(1)}px`).join(',') + ')';
+    isleSide.style.clipPath = 'polygon(' + g.corners.map((p) => `${p.x.toFixed(1)}px ${(p.y + TW * 0.16).toFixed(1)}px`).join(',') + ')';
+
     cells.forEach((r) => {
-      const b = r.b.getBoundingClientRect();
-      r.lbl.style.left = (b.left + b.width / 2 - base.left) + 'px';
-      r.lbl.style.top = (b.bottom - base.top + 6) + 'px';
-      r.gear.style.left = (b.left - base.left - 10) + 'px';
-      r.gear.style.top = (b.top - base.top - 10) + 'px';
+      const p = isoPt(TW, r.col, r.row);
+      const cx = g.ox + p.x;
+      const cy = g.oy + p.y;
+      r.tile.style.left = (cx - TW / 2) + 'px';
+      r.tile.style.top = (cy - TH / 2) + 'px';
+      r.tile.style.width = TW + 'px';
+      r.tile.style.height = TH + 'px';
+      if (r.site) {
+        const top = cy + TW * 0.06 - TW * 0.7;
+        r.site.style.left = (cx - TW * 0.3) + 'px';
+        r.site.style.top = top + 'px';
+        r.site.style.zIndex = 10 + r.col + r.row;
+        r.lbl.style.left = cx + 'px';
+        r.lbl.style.top = (cy + TH / 2 + 8) + 'px';
+        r.gear.style.left = (cx + TW * 0.3 - 16) + 'px';
+        r.gear.style.top = (top - 10) + 'px';
+      }
     });
   }
-  window.addEventListener('resize', layout);
 
-  SHOPS.forEach((d, i) => {
-    const el = document.createElement('div');
-    el.className = 'cell';
-    const b = document.createElement('div');
-    b.className = 'bld closed';
-    b.innerHTML = '<span class="ic"></span>';
-    el.appendChild(b);
-    board.appendChild(el);
+  function buildBoard() {
+    for (let i = 0; i < COLS * ROWS; i++) {
+      const col = i % COLS;
+      const row = Math.floor(i / COLS);
+      const isPark = i === SHOPS.length;
 
-    const lbl = document.createElement('div');
-    lbl.className = 'lbl';
-    lbl.innerHTML = '<span class="nm"></span><span class="st"></span>';
-    labels.appendChild(lbl);
+      const tile = document.createElement('div');
+      tile.className = 'tile' + (isPark ? ' park' : ((col + row) % 2 ? ' alt' : ''));
+      board.appendChild(tile);
 
-    const gear = document.createElement('button');
-    gear.className = 'gear-btn';
-    gear.textContent = '⚙';
-    gear.setAttribute('aria-label', '管理');
-    labels.appendChild(gear);
+      const r = { i, col, row, tile, site: null, lbl: null, gear: null, nm: null, st: null, ic: null, painted: false };
 
-    const r = {
-      el, b, lbl, gear,
-      ic: b.querySelector('.ic'),
-      nm: lbl.querySelector('.nm'),
-      st: lbl.querySelector('.st'),
-    };
-    cells.push(r);
-    b.addEventListener('click', (e) => onBuild(i, e));
-    gear.addEventListener('click', (e) => { e.stopPropagation(); openSheet(i); });
-  });
+      if (!isPark) {
+        const site = document.createElement('div');
+        site.className = 'site closed';
+        site.innerHTML = '<div class="body"></div><span class="ic"></span><div class="shadow"></div>';
+        board.appendChild(site);
 
-  const park = document.createElement('div');
-  park.className = 'cell park';
-  park.innerHTML = '<div class="bld park"><span class="ic">🌳</span></div>';
-  board.appendChild(park);
+        const lbl = document.createElement('div');
+        lbl.className = 'lbl';
+        lbl.innerHTML = '<span class="nm"></span><span class="st"></span>';
+        board.appendChild(lbl);
+
+        const gear = document.createElement('button');
+        gear.className = 'gear';
+        gear.textContent = '⚙';
+        gear.setAttribute('aria-label', '管理');
+        board.appendChild(gear);
+
+        r.site = site;
+        r.lbl = lbl;
+        r.gear = gear;
+        r.ic = site.querySelector('.ic');
+        r.nm = lbl.querySelector('.nm');
+        r.st = lbl.querySelector('.st');
+
+        site.addEventListener('click', (e) => onBuild(i, e));
+        gear.addEventListener('click', (e) => { e.stopPropagation(); openSheet(i); });
+      } else {
+        const park = document.createElement('div');
+        park.className = 'site park';
+        park.innerHTML = '<span class="ic">🌳</span>';
+        board.appendChild(park);
+        r.site = park;
+        park.style.pointerEvents = 'none';
+        r.lbl = { style: {}, classList: { toggle() {} } };
+        r.gear = { style: {} };
+      }
+      cells.push(r);
+    }
+  }
+  buildBoard();
 
   /* =====================================================
    * 演出
    * ===================================================== */
   function pt(e) {
-    return {
-      x: (e && e.clientX) || innerWidth / 2,
-      y: (e && e.clientY) || innerHeight / 2,
-    };
+    return { x: (e && e.clientX) || innerWidth / 2, y: (e && e.clientY) || innerHeight / 2 };
   }
   function floatAt(x, y, txt, cls) {
     const layer = $('#fx');
@@ -329,15 +389,15 @@
     layer.appendChild(d);
     setTimeout(() => d.remove(), 900);
   }
-  function cellCenter(i) {
-    const r = cells[i].b.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  function centerOf(i) {
+    const r = cells[i].site.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height * 0.4 };
   }
   function flash(i, cls) {
-    const b = cells[i].b;
-    b.classList.remove('pop', 'lvup');
-    void b.offsetWidth;
-    b.classList.add(cls || 'pop');
+    const el = cells[i].site;
+    el.classList.remove('pop', 'lvup');
+    void el.offsetWidth;
+    el.classList.add(cls || 'pop');
   }
   function bumpMoney() {
     const m = $('#moneyBox');
@@ -358,14 +418,13 @@
     layer.appendChild(el);
     const dx = to.left + to.width / 2 - from.x;
     const dy = to.top + to.height / 2 - from.y;
-    const anim = el.animate(
+    el.animate(
       [
         { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
         { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.6)`, opacity: 0.9 },
       ],
       { duration: 550, easing: 'cubic-bezier(.5,0,.8,.4)' }
-    );
-    anim.onfinish = () => el.remove();
+    ).onfinish = () => el.remove();
   }
 
   /* =====================================================
@@ -380,7 +439,7 @@
     coinSound();
     coinFly(e);
     const p = pt(e);
-    floatAt(p.x, p.y - 20, '+' + fmt(amt));
+    floatAt(p.x, p.y - 24, '+' + fmt(amt));
     bumpMoney();
     chapterCheck();
     render();
@@ -413,7 +472,7 @@
       S.shops[i].open = true;
       flash(i, 'lvup');
       beep(660, 0.15, 'triangle', 0.06);
-      const c = cellCenter(i);
+      const c = centerOf(i);
       floatAt(c.x, c.y, '✨ 開店！', 'gold');
       render();
     }
@@ -427,7 +486,7 @@
       S.shops[i].lv++;
       flash(i, 'lvup');
       beep(990, 0.12, 'triangle', 0.05);
-      const p = cellCenter(i);
+      const p = centerOf(i);
       floatAt(p.x, p.y, `Lv${S.shops[i].lv}`, 'gold');
       render();
     }
@@ -441,7 +500,7 @@
       S.shops[i].staff++;
       flash(i, 'pop');
       beep(1100, 0.12, 'triangle', 0.05);
-      const p = cellCenter(i);
+      const p = centerOf(i);
       floatAt(p.x, p.y, '👤 +1', 'gold');
       render();
     }
@@ -450,12 +509,14 @@
   function renderSheet() {
     if (sheetI < 0) return;
     const i = sheetI, s = S.shops[i], d = SHOPS[i];
-    $('#shTitle').textContent = d.i + ' ' + d.n;
+    $('#shIco').textContent = d.i;
+    $('#shTitle').textContent = d.n;
     const op = $('#shOpen'), up = $('#shUp'), hire = $('#shHire');
-    const info = $('#shInfo'), note = $('#shNote');
+    const info = $('#shInfo'), note = $('#shNote'), sub = $('#shSub');
 
     if (!s.open) {
-      info.textContent = 'この店はまだ開店していません。';
+      sub.textContent = '未開店';
+      info.innerHTML = '<p class="sub-info">この区画はまだ開店していません。</p>';
       op.hidden = false;
       op.textContent = `開店する（${fmt(d.cost)}円）`;
       op.disabled = S.money < d.cost;
@@ -465,14 +526,19 @@
       return;
     }
 
+    sub.textContent = `Lv${s.lv} ・ 営業中`;
     op.hidden = true;
     up.hidden = false;
     hire.hidden = false;
     info.innerHTML =
-      `レベル <b>${s.lv}</b>　従業員 <b>${s.staff}</b>/${MAX_STAFF}人<br>` +
-      `作業1回 <b>+${fmt(perTap(i))}円</b>　毎秒 <b>+${fmt(s.staff * perStaff(i))}円</b>`;
+      `<div class="stats">` +
+      `<div class="stat"><small>レベル</small><b>${s.lv}</b></div>` +
+      `<div class="stat"><small>従業員</small><b>${s.staff}/${MAX_STAFF}</b></div>` +
+      `<div class="stat"><small>毎秒</small><b>+${fmt(s.staff * perStaff(i))}</b></div>` +
+      `</div>` +
+      `<p class="sub-info">作業1回 <b>+${fmt(perTap(i))}円</b></p>`;
 
-    up.textContent = `拡張 レベル${s.lv}→${s.lv + 1}（${fmt(lvCost(i))}円）`;
+    up.textContent = `拡張 Lv${s.lv} → ${s.lv + 1}（${fmt(lvCost(i))}円）`;
     up.disabled = S.money < lvCost(i);
 
     if (s.lv < HIRE_LV) {
@@ -538,34 +604,33 @@
     $('#rankName').textContent = rk[2] + (S.fame ? `  ★${S.fame}` : '');
 
     const g = goal();
-    $('#gT').textContent = g.t;
-    $('#gS').textContent = g.s;
     const ratio = Math.max(0, Math.min(1, g.r));
+    $('#gT').textContent = g.t;
     $('#gP').textContent = Math.floor(ratio * 100) + '%';
     $('#gBar').style.width = (ratio * 100).toFixed(1) + '%';
+    $('#gS').textContent = ratio >= 1 && g.r < 1e9 && g.t.indexOf('おめでとう') < 0
+      ? g.s + '　▶ 今すぐ達成できます！'
+      : g.s;
 
-    $('#story').textContent = '📖 ' + STORY[S.chapter][1];
+    const last = STORY.length - 1;
+    $('#chap').textContent = S.chapter === last ? '大団円' : (S.chapter === 0 ? '序章' : `第${S.chapter}章`);
+    $('#story').textContent = STORY[S.chapter][1];
 
     const pg = prestigeGain();
-    const pre = $('#btnPre');
-    pre.disabled = pg < 1;
-    pre.textContent = pg < 1 ? `事業再編（今期${fmt(PRESTIGE_AT)}円で解放）` : `事業再編（名声+${pg}）`;
+    $('#btnPre').disabled = pg < 1;
+    $('#preSub').textContent = pg < 1 ? `今期${fmt(PRESTIGE_AT)}円で解放` : `名声 +${pg} を獲得`;
 
     cells.forEach((r, i) => {
+      if (i === SHOPS.length) return; // 公園
       const s = S.shops[i], d = SHOPS[i];
-      r.el.classList.toggle('lock', !s.open);
-      r.b.classList.toggle('closed', !s.open);
-      r.b.classList.toggle('work', s.open && s.staff > 0);
-      if (s.open) {
-        r.b.style.setProperty('--c', d.c);
-        r.b.style.setProperty('--d1', d.d1);
-        r.b.style.setProperty('--d2', d.d2);
-        r.b.style.setProperty('--d3', d.d3);
-      } else {
-        r.b.style.removeProperty('--c');
-        r.b.style.removeProperty('--d1');
-        r.b.style.removeProperty('--d2');
-        r.b.style.removeProperty('--d3');
+      r.tile.classList.toggle('lock', !s.open);
+      r.site.classList.toggle('closed', !s.open);
+      r.site.classList.toggle('work', s.open && s.staff > 0);
+      if (s.open && !r.painted) {
+        r.site.style.setProperty('--c1', mix(d.c, 1.22));
+        r.site.style.setProperty('--c2', d.c);
+        r.site.style.setProperty('--d', mix(d.c, 0.7));
+        r.painted = true;
       }
       r.ic.textContent = s.open ? d.i : '🔒';
       r.lbl.classList.toggle('closed', !s.open);
@@ -574,7 +639,6 @@
       r.gear.hidden = !s.open;
     });
 
-    layout();
     renderSheet();
   }
 
@@ -589,7 +653,7 @@
     S.shops.forEach((s, i) => { if (s.open && s.staff > 0) ids.push(i); });
     if (!ids.length) return;
     const i = ids[Math.floor(Math.random() * ids.length)];
-    const c = cellCenter(i);
+    const c = centerOf(i);
     floatAt(c.x, c.y - 10, '🪙', 'small');
   }
 
@@ -610,6 +674,8 @@
   /* =====================================================
    * 起動
    * ===================================================== */
+  window.addEventListener('resize', fitBoard);
+  if (window.ResizeObserver) new ResizeObserver(fitBoard).observe(stage);
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
   const away = Math.min((Date.now() - (S.last || Date.now())) / 1000, AWAY_MAX);
@@ -624,6 +690,7 @@
     S.tut = true;
   }
 
+  fitBoard();
   chapterCheck();
   render();
   save();
