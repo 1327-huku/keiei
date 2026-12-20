@@ -14,7 +14,7 @@
         <div class="rank-ico" id="rankIcon">🏪</div>
         <div class="rank-tx"><small>ランク</small><b id="rankName">屋台主</b></div>
       </div>
-      <div class="money card-money" id="moneyBox">
+      <div class="money" id="moneyBox">
         <span class="coin">¥</span>
         <b id="money">0</b><small>円</small>
       </div>
@@ -35,10 +35,7 @@
     </section>
 
     <main class="stage" id="stage">
-      <div class="board" id="board">
-        <div class="isle-side" id="isleSide"></div>
-        <div class="isle" id="isle"></div>
-      </div>
+      <div class="map" id="map"></div>
     </main>
 
     <section class="story card">
@@ -48,11 +45,13 @@
 
     <footer class="dock">
       <button id="btnHelp" class="btn ghost">遊び方</button>
+      <button id="btnLedger" class="btn ghost">決算書</button>
       <button id="btnPre" class="btn pre"><span>事業再編</span><small id="preSub"></small></button>
     </footer>
   </div>
 
   <div class="scrim" id="scrim"></div>
+
   <aside class="sheet" id="sheet" aria-live="polite">
     <div class="grip"></div>
     <div class="sh-head">
@@ -65,6 +64,16 @@
     <button id="shUp" class="btn row" hidden></button>
     <button id="shHire" class="btn ok row" hidden></button>
     <p class="note" id="shNote"></p>
+  </aside>
+
+  <aside class="sheet tall" id="ledger" aria-live="polite">
+    <div class="grip"></div>
+    <div class="sh-head">
+      <span class="sh-ico">📒</span>
+      <div class="sh-tx"><small id="lgSub"></small><h3>決算書</h3></div>
+      <button id="lgClose" class="x" aria-label="閉じる">×</button>
+    </div>
+    <div id="lgBody"></div>
   </aside>
 
   <div class="modal" id="modal">

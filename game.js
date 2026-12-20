@@ -4,7 +4,7 @@
   /* =====================================================
    * 調整用の定数（ここを変えるとバランスが変わります）
    * ===================================================== */
-  const KEY = 'yatai-tycoon-v3';   // 前の版の進行を引き継ぐためキーは据え置き
+  const KEY = 'yatai-tycoon-v3';   // 以前の進行を引き継ぐためキーは据え置き
   const MAX_STAFF = 20;
   const HIRE_LV = 3;
   const AWAY_MAX = 4 * 3600;
@@ -16,11 +16,8 @@
   const PRESTIGE_AT = 1e8;
   const FAME_BONUS = 0.25;
 
-  const COLS = 4, ROWS = 3, LABEL_PAD = 56;
-  const ISL = { c0: -0.8, c1: COLS - 0.2, r0: -0.8, r1: ROWS - 0.2 };
-
   /* =====================================================
-   * データ
+   * データ（並び順＝地図上の配置。食→趣味→癒し→公共の順）
    * ===================================================== */
   const SHOPS = [
     { n: '屋台コーヒー',       s: 'コーヒー',   i: '☕', c: '#f2b77c', cost: 0,    b: 1 },
@@ -35,6 +32,7 @@
     { n: '老人ホーム',         s: 'ホーム',     i: '🏡', c: '#bfe6a0', cost: 2e10, b: 1e5 },
     { n: 'ホテル',             s: 'ホテル',     i: '🏨', c: '#93c9f2', cost: 2e11, b: 6e5 },
   ];
+  const PARK = SHOPS.length; // 11番目の区画は公園（3列×4行に並ぶ）
 
   const RANKS = [
     [0,    '🏪', '屋台主'],
@@ -57,39 +55,32 @@
 
   const TUT = [
     ['店をタップしよう', '開店している店をタップすると、作業をしてお金が手に入ります。まずは何度もタップして資金を貯めましょう。'],
-    ['店を育てよう', '店の上の⚙を押すと管理画面が開きます。「拡張」でレベルが上がり、作業と毎秒の収入が増えます。'],
+    ['店を育てよう', '店の角の⚙を押すと管理画面が開きます。「拡張」でレベルが上がり、作業と毎秒の収入が増えます。'],
     ['従業員を雇おう', `店のレベルが${HIRE_LV}以上になると「雇う」ができます。従業員は、あなたが何もしなくても毎秒お金を稼いでくれます。`],
-    ['店を増やそう', '🔒の区画をタップすると、お店を開けます。貯まったお金で、好きな店から順に開店しましょう。'],
-    ['大富豪を目指そう', '下の「事業再編」で名声を得ると、全収入が上がります。ストーリーが進むと、最後は大富豪です！'],
+    ['店を増やそう', '価格の書いてある区画をタップすると、お店を開けます。貯まったお金で、好きな店から順に開店しましょう。'],
+    ['決算書で確認', '下の「決算書」では、店ごとの売上・投資・差引が見られます。どの店が稼いでいるか確認して、次の投資を決めましょう。'],
+    ['大富豪を目指そう', '「事業再編」で名声を得ると、全収入が上がります。ストーリーが進むと、最後は大富豪です！'],
   ];
 
   /* =====================================================
-   * ユーティリティ
+   * 金額の表示：万・億・兆と、下の桁まで全部見せる
+   * 例：1059177 → 105万9,177 ／ 2000000000 → 20億
    * ===================================================== */
   const $ = (s) => document.querySelector(s);
-
-  // 日本の単位表記：1万未満はそのまま、以上は「1億2,345万」のように上の2単位まで
-  const UNITS = [[1e16, '京'], [1e12, '兆'], [1e8, '億'], [1e4, '万']];
+  const nf = (v) => v.toLocaleString('ja-JP');
   function fmt(n) {
     n = Math.floor(n);
     if (!isFinite(n)) return '∞';
-    if (n < 1e4) return n.toLocaleString('ja-JP');
-    for (let k = 0; k < UNITS.length; k++) {
-      const u = UNITS[k][0];
-      if (n >= u) {
-        const next = UNITS[k + 1];
-        let s = Math.floor(n / u) + UNITS[k][1];
-        const rest = n % u;
-        if (next) {
-          const lo = Math.floor(rest / next[0]);
-          if (lo > 0) s += lo + next[1];
-        } else if (rest > 0) {
-          s += String(rest);
-        }
-        return s;
-      }
-    }
-    return String(n);
+    if (n < 1e4) return nf(n);
+    let r = n;
+    const kei = Math.floor(r / 1e16); r -= kei * 1e16;
+    const cho = Math.floor(r / 1e12); r -= cho * 1e12;
+    const oku = Math.floor(r / 1e8);  r -= oku * 1e8;
+    const man = Math.floor(r / 1e4);  r -= man * 1e4;
+    const seg = (v, u) => (v > 0 ? nf(v) + u : '');
+    let out = seg(kei, '京') + seg(cho, '兆') + seg(oku, '億') + seg(man, '万');
+    if (r > 0 || out === '') out += nf(r);
+    return out;
   }
 
   // f<1 で暗く、f>1 で白に寄せて明るくする
@@ -101,20 +92,23 @@
   }
 
   /* =====================================================
-   * セーブデータ
+   * セーブデータ（各店の売上・投資を期ごとに記録）
    * ===================================================== */
+  const newShop = (open) => ({ open: !!open, lv: 1, staff: 0, tap: 0, auto: 0, spend: 0 });
+
   function freshState(keep) {
     keep = keep || {};
     return {
       money: 0,
-      run: 0,
-      total: keep.total || 0,
+      run: 0,                        // 今期の売上（事業再編ごとにリセット）
+      total: keep.total || 0,        // 通算（ストーリー・ランク用）
       fame: keep.fame || 0,
       chapter: keep.chapter || 0,
       tut: !!keep.tut,
       snd: keep.snd !== false,
+      hist: keep.hist || [],         // 過去の期の記録
       last: Date.now(),
-      shops: SHOPS.map((_, i) => ({ open: i === 0, lv: 1, staff: 0 })),
+      shops: SHOPS.map((_, i) => newShop(i === 0)),
     };
   }
   function load() {
@@ -126,11 +120,19 @@
   }
   function save() {
     S.last = Date.now();
-    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* 保存不可の環境では無視 */ }
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* 保存不可なら無視 */ }
   }
 
   let S = load() || freshState();
-  S.shops = S.shops.map((s) => ({ open: !!s.open, lv: s.lv || 1, staff: s.staff || 0 }));
+  S.shops = S.shops.map((s) => ({
+    open: !!s.open,
+    lv: s.lv || 1,
+    staff: s.staff || 0,
+    tap: +s.tap || 0,
+    auto: +s.auto || 0,
+    spend: +s.spend || 0,
+  }));
+  S.hist = Array.isArray(S.hist) ? S.hist : [];
   if (typeof S.snd !== 'boolean') S.snd = true;
 
   /* =====================================================
@@ -139,16 +141,25 @@
   const mult = () => 1 + FAME_BONUS * S.fame;
   const perTap = (i) => SHOPS[i].b * S.shops[i].lv * TAP_MULT * mult();
   const perStaff = (i) => SHOPS[i].b * STAFF_RATE * S.shops[i].lv * mult();
-  const perSec = () => SHOPS.reduce((a, _, i) => a + (S.shops[i].open ? S.shops[i].staff * perStaff(i) : 0), 0);
+  const shopPerSec = (i) => (S.shops[i].open ? S.shops[i].staff * perStaff(i) : 0);
+  const perSec = () => SHOPS.reduce((a, _, i) => a + shopPerSec(i), 0);
   const lvCost = (i) => Math.ceil(SHOPS[i].b * 15 * Math.pow(LV_GROWTH, S.shops[i].lv - 1));
   const hireCost = (i) => Math.ceil(SHOPS[i].b * 40 * Math.pow(HIRE_GROWTH, S.shops[i].staff));
   const prestigeGain = () => Math.floor(Math.sqrt(S.run / PRESTIGE_AT));
+  const shopSales = (s) => (s.tap || 0) + (s.auto || 0);
 
-  function gain(x) {
+  // 売上を店ごとに記録する（kind は 'tap' か 'auto'）
+  function gainShop(i, x, kind) {
     if (!(x > 0)) return;
     S.money += x;
     S.run += x;
     S.total += x;
+    S.shops[i][kind] += x;
+  }
+  // 投資（開店・拡張・雇用）を店ごとに記録する
+  function spend(i, x) {
+    S.money -= x;
+    S.shops[i].spend += x;
   }
 
   /* =====================================================
@@ -238,141 +249,63 @@
     const low = sh.findIndex((s) => s.open && s.lv < HIRE_LV);
     if (low >= 0) {
       const c = lvCost(low);
-      return { t: `「${SHOPS[low].s}」をレベル${HIRE_LV}に`, s: `⚙ →「拡張」${fmt(c)}円`, r: S.money / c };
+      return { t: `「${SHOPS[low].s}」をレベル${HIRE_LV}に`, s: `⚙ →「拡張」${fmt(c)}円`, r: S.money / c, done: false };
     }
     const hireI = sh.findIndex((s) => s.open && s.lv >= HIRE_LV);
     if (sh.every((s) => s.staff === 0) && hireI >= 0) {
       const c = hireCost(hireI);
-      return { t: '従業員を1人雇おう', s: `「${SHOPS[hireI].s}」の⚙ →「雇う」${fmt(c)}円`, r: S.money / c };
+      return { t: '従業員を1人雇おう', s: `「${SHOPS[hireI].s}」の⚙ →「雇う」${fmt(c)}円`, r: S.money / c, done: false };
     }
     const nx = sh.findIndex((s) => !s.open);
     if (nx >= 0) {
       const c = SHOPS[nx].cost;
-      return { t: `「${SHOPS[nx].s}」を開店しよう`, s: `開店費用 ${fmt(c)}円`, r: S.money / c };
+      return { t: `「${SHOPS[nx].s}」を開店しよう`, s: `開店費用 ${fmt(c)}円`, r: S.money / c, done: false };
     }
-    return { t: '全店開店！ おめでとう', s: '事業再編で名声を得て、さらに稼ごう', r: 1 };
+    return { t: '全店開店！ おめでとう', s: '事業再編で名声を得て、さらに稼ごう', r: 1, done: true };
+  }
+  function nextPlotIndex() {
+    return S.shops.findIndex((s) => !s.open);
   }
 
   /* =====================================================
-   * 島（アイソメトリック）の組み立て
-   * 盤面は傾けず、座標計算で菱形に並べる。建物は立ったまま表示される。
+   * 地図（3列×4行の区画）
    * ===================================================== */
-  const stage = $('#stage');
-  const board = $('#board');
-  const isle = $('#isle');
-  const isleSide = $('#isleSide');
-  const cells = [];
+  const map = $('#map');
+  const plots = [];
 
-  const SP = 1.2; // 区画どうしの間隔（大きいほど建物が重ならず見やすい）
-  function isoPt(TW, c, r) {
-    return { x: (c - r) * TW / 2 * SP, y: (c + r) * TW / 4 * SP };
-  }
-  function geom(TW) {
-    const pts = [
-      isoPt(TW, ISL.c0, ISL.r0), isoPt(TW, ISL.c1, ISL.r0),
-      isoPt(TW, ISL.c1, ISL.r1), isoPt(TW, ISL.c0, ISL.r1),
-    ];
-    const minX = Math.min(...pts.map((p) => p.x)), maxX = Math.max(...pts.map((p) => p.x));
-    const minY = Math.min(...pts.map((p) => p.y)), maxY = Math.max(...pts.map((p) => p.y));
-    const top = TW * 0.85;
-    return {
-      W: maxX - minX,
-      H: maxY - minY + top,
-      ox: -minX,
-      oy: -minY + top,
-      corners: pts.map((p) => ({ x: p.x - minX, y: p.y - minY + top })),
+  SHOPS.forEach((d, i) => {
+    const p = document.createElement('div');
+    p.className = 'plot closed';
+    p.style.setProperty('--c', d.c);
+    p.innerHTML =
+      '<div class="roof"></div>' +
+      '<div class="ic"></div>' +
+      '<div class="info"><span class="nm"></span><span class="sub"></span><span class="price"></span></div>' +
+      '<button class="gear" aria-label="管理">⚙</button>';
+    map.appendChild(p);
+
+    const r = {
+      i,
+      el: p,
+      ic: p.querySelector('.ic'),
+      nm: p.querySelector('.nm'),
+      sub: p.querySelector('.sub'),
+      price: p.querySelector('.price'),
+      gear: p.querySelector('.gear'),
     };
-  }
+    plots.push(r);
 
-  function fitBoard() {
-    const g1 = geom(1);
-    const sw = stage.clientWidth - 16;
-    const sh = stage.clientHeight - LABEL_PAD;
-    const TW = Math.max(44, Math.min(124, sw / g1.W, sh / g1.H));
-    const g = geom(TW);
-    const TH = TW / 2;
-
-    board.style.width = g.W + 'px';
-    board.style.height = (g.H + LABEL_PAD) + 'px';
-    board.style.setProperty('--tw', TW + 'px');
-
-    isle.style.clipPath = 'polygon(' + g.corners.map((p) => `${p.x.toFixed(1)}px ${p.y.toFixed(1)}px`).join(',') + ')';
-    isleSide.style.clipPath = 'polygon(' + g.corners.map((p) => `${p.x.toFixed(1)}px ${(p.y + TW * 0.16).toFixed(1)}px`).join(',') + ')';
-
-    cells.forEach((r) => {
-      const p = isoPt(TW, r.col, r.row);
-      const cx = g.ox + p.x;
-      const cy = g.oy + p.y;
-      r.tile.style.left = (cx - TW / 2) + 'px';
-      r.tile.style.top = (cy - TH / 2) + 'px';
-      r.tile.style.width = TW + 'px';
-      r.tile.style.height = TH + 'px';
-      if (r.site) {
-        const top = cy + TW * 0.06 - TW * 0.7;
-        r.site.style.left = (cx - TW * 0.3) + 'px';
-        r.site.style.top = top + 'px';
-        r.site.style.zIndex = 10 + r.col + r.row;
-        r.lbl.style.left = cx + 'px';
-        r.lbl.style.top = (cy + TH / 2 + 8) + 'px';
-        r.gear.style.left = (cx + TW * 0.3 - 16) + 'px';
-        r.gear.style.top = (top - 10) + 'px';
-      }
+    p.addEventListener('click', (e) => {
+      if (e.target.closest('.gear')) return;
+      onBuild(i, e);
     });
-  }
+    r.gear.addEventListener('click', (e) => { e.stopPropagation(); openSheet(i); });
+  });
 
-  function buildBoard() {
-    for (let i = 0; i < COLS * ROWS; i++) {
-      const col = i % COLS;
-      const row = Math.floor(i / COLS);
-      const isPark = i === SHOPS.length;
-
-      const tile = document.createElement('div');
-      tile.className = 'tile' + (isPark ? ' park' : ((col + row) % 2 ? ' alt' : ''));
-      board.appendChild(tile);
-
-      const r = { i, col, row, tile, site: null, lbl: null, gear: null, nm: null, st: null, ic: null, painted: false };
-
-      if (!isPark) {
-        const site = document.createElement('div');
-        site.className = 'site closed';
-        site.innerHTML = '<div class="body"></div><span class="ic"></span><span class="price"></span><div class="shadow"></div>';
-        board.appendChild(site);
-
-        const lbl = document.createElement('div');
-        lbl.className = 'lbl';
-        lbl.innerHTML = '<span class="nm"></span><span class="st"></span>';
-        board.appendChild(lbl);
-
-        const gear = document.createElement('button');
-        gear.className = 'gear';
-        gear.textContent = '⚙';
-        gear.setAttribute('aria-label', '管理');
-        board.appendChild(gear);
-
-        r.site = site;
-        r.lbl = lbl;
-        r.gear = gear;
-        r.ic = site.querySelector('.ic');
-        r.price = site.querySelector('.price');
-        r.nm = lbl.querySelector('.nm');
-        r.st = lbl.querySelector('.st');
-
-        site.addEventListener('click', (e) => onBuild(i, e));
-        gear.addEventListener('click', (e) => { e.stopPropagation(); openSheet(i); });
-      } else {
-        const park = document.createElement('div');
-        park.className = 'site park';
-        park.innerHTML = '<span class="ic">🌳</span>';
-        board.appendChild(park);
-        r.site = park;
-        park.style.pointerEvents = 'none';
-        r.lbl = { style: {}, classList: { toggle() {} } };
-        r.gear = { style: {} };
-      }
-      cells.push(r);
-    }
-  }
-  buildBoard();
+  const park = document.createElement('div');
+  park.className = 'plot park';
+  park.innerHTML = '<div class="ic">🌳</div><div class="info"><span class="nm">公園</span></div>';
+  map.appendChild(park);
 
   /* =====================================================
    * 演出
@@ -392,11 +325,11 @@
     setTimeout(() => d.remove(), 900);
   }
   function centerOf(i) {
-    const r = cells[i].site.getBoundingClientRect();
+    const r = plots[i].el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height * 0.4 };
   }
   function flash(i, cls) {
-    const el = cells[i].site;
+    const el = plots[i].el;
     el.classList.remove('pop', 'lvup');
     void el.offsetWidth;
     el.classList.add(cls || 'pop');
@@ -436,7 +369,7 @@
     const s = S.shops[i];
     if (!s.open) { openSheet(i); return; }
     const amt = perTap(i);
-    gain(amt);
+    gainShop(i, amt, 'tap');
     flash(i, 'pop');
     coinSound();
     coinFly(e);
@@ -448,10 +381,13 @@
   }
 
   /* =====================================================
-   * 管理シート
+   * 管理シート・決算書
    * ===================================================== */
   let sheetI = -1;
+  let ledgerOpen = false;
+
   function openSheet(i) {
+    closeLedger(false);
     sheetI = i;
     $('#sheet').classList.add('show');
     $('#scrim').classList.add('show');
@@ -460,17 +396,34 @@
   function closeSheet() {
     sheetI = -1;
     $('#sheet').classList.remove('show');
-    $('#scrim').classList.remove('show');
+    syncScrim();
+  }
+  function openLedger() {
+    closeSheet();
+    ledgerOpen = true;
+    $('#ledger').classList.add('show');
+    $('#scrim').classList.add('show');
+    renderLedger();
+  }
+  function closeLedger(sync) {
+    ledgerOpen = false;
+    $('#ledger').classList.remove('show');
+    if (sync !== false) syncScrim();
+  }
+  function syncScrim() {
+    $('#scrim').classList.toggle('show', ledgerOpen || sheetI >= 0);
   }
   $('#shClose').addEventListener('click', closeSheet);
-  $('#scrim').addEventListener('click', closeSheet);
+  $('#lgClose').addEventListener('click', () => closeLedger());
+  $('#scrim').addEventListener('click', () => { closeSheet(); closeLedger(); });
+  $('#btnLedger').addEventListener('click', openLedger);
 
   $('#shOpen').addEventListener('click', () => {
     const i = sheetI;
     if (i < 0) return;
     const d = SHOPS[i];
     if (!S.shops[i].open && S.money >= d.cost) {
-      S.money -= d.cost;
+      spend(i, d.cost);
       S.shops[i].open = true;
       flash(i, 'lvup');
       beep(660, 0.15, 'triangle', 0.06);
@@ -484,7 +437,7 @@
     if (i < 0 || !S.shops[i].open) return;
     const c = lvCost(i);
     if (S.money >= c) {
-      S.money -= c;
+      spend(i, c);
       S.shops[i].lv++;
       flash(i, 'lvup');
       beep(990, 0.12, 'triangle', 0.05);
@@ -498,7 +451,7 @@
     if (i < 0 || !S.shops[i].open) return;
     const c = hireCost(i);
     if (S.shops[i].lv >= HIRE_LV && S.shops[i].staff < MAX_STAFF && S.money >= c) {
-      S.money -= c;
+      spend(i, c);
       S.shops[i].staff++;
       flash(i, 'pop');
       beep(1100, 0.12, 'triangle', 0.05);
@@ -540,9 +493,9 @@
       `<div class="stats">` +
       `<div class="stat"><small>レベル</small><b>${s.lv}</b></div>` +
       `<div class="stat"><small>従業員</small><b>${s.staff}/${MAX_STAFF}</b></div>` +
-      `<div class="stat"><small>毎秒</small><b>+${fmt(s.staff * perStaff(i))}</b></div>` +
+      `<div class="stat"><small>毎秒</small><b>+${fmt(shopPerSec(i))}</b></div>` +
       `</div>` +
-      `<p class="sub-info">作業1回 <b>+${fmt(perTap(i))}円</b></p>`;
+      `<p class="sub-info">作業1回 <b>+${fmt(perTap(i))}円</b>　｜　今期の売上 <b>${fmt(shopSales(s))}円</b></p>`;
 
     up.textContent = `拡張 Lv${s.lv} → ${s.lv + 1}（${fmt(lvCost(i))}円）`;
     up.disabled = S.money < lvCost(i);
@@ -562,26 +515,80 @@
     }
   }
 
+  /* 決算書 */
+  function renderLedger() {
+    let sales = 0, spent = 0, best = -1, bestV = -1;
+    const rows = SHOPS.map((d, i) => {
+      const s = S.shops[i];
+      if (!s.open) {
+        return `<tr><td class="name mute">${d.i} ${d.s}</td><td colspan="3" class="mute">未開店</td></tr>`;
+      }
+      const sl = shopSales(s);
+      sales += sl;
+      spent += s.spend;
+      if (sl > bestV) { bestV = sl; best = i; }
+      const diff = sl - s.spend;
+      const cls = diff >= 0 ? 'pos' : 'neg';
+      const sign = diff >= 0 ? '+' : '−';
+      return `<tr>` +
+        `<td class="name">${d.i} ${d.s}<span class="sub2">Lv${s.lv} ・ 👤${s.staff}</span></td>` +
+        `<td>${fmt(sl)}円<span class="sub2">作業 ${fmt(s.tap)} ／ 自動 ${fmt(s.auto)}</span></td>` +
+        `<td>${fmt(s.spend)}円</td>` +
+        `<td class="${cls}">${sign}${fmt(Math.abs(diff))}円</td>` +
+        `</tr>`;
+    }).join('');
+
+    const total = sales - spent;
+    const hist = S.hist.length
+      ? '<ul class="hist">' + S.hist.map((h, k) =>
+          `<li><h4>第${k + 1}期</h4>売上 ${fmt(h.sales)}円 ／ 投資 ${fmt(h.spend)}円 ／ 名声 +${h.fame}</li>`
+        ).reverse().join('') + '</ul>'
+      : '';
+
+    $('#lgSub').textContent = `第${S.hist.length + 1}期 ・ 名声 ★${S.fame}`;
+    $('#lgBody').innerHTML =
+      `<div class="sumgrid">` +
+      `<div class="sumcard"><small>今期の売上</small><b>${fmt(sales)}円</b></div>` +
+      `<div class="sumcard"><small>今期の投資</small><b>${fmt(spent)}円</b></div>` +
+      `<div class="sumcard"><small>現在の残高</small><b>${fmt(S.money)}円</b></div>` +
+      `<div class="sumcard"><small>毎秒の収入</small><b>+${fmt(perSec())}円</b></div>` +
+      `</div>` +
+      `<p class="lg-note">${best >= 0 ? `一番稼いでいる店：<b>${SHOPS[best].n}</b>（${fmt(bestV)}円）` : '店を開店すると、ここに売上が表示されます。'}</p>` +
+      `<div class="lg-wrap"><table class="lg">` +
+      `<thead><tr><th>店</th><th>売上</th><th>投資</th><th>差引</th></tr></thead>` +
+      `<tbody>${rows}</tbody>` +
+      `<tfoot><tr><td>合計</td><td>${fmt(sales)}円</td><td>${fmt(spent)}円</td>` +
+      `<td class="${total >= 0 ? 'pos' : 'neg'}">${total >= 0 ? '+' : '−'}${fmt(Math.abs(total))}円</td></tr></tfoot>` +
+      `</table></div>` +
+      `<p class="lg-note">売上は作業と従業員の収入の合計、投資は開店・拡張・雇用の費用です。</p>` +
+      (hist ? `<h4 style="margin:14px 0 0;font-size:13px">過去の期</h4>${hist}` : '');
+  }
+
   /* =====================================================
    * 事業再編（やり込み）
    * ===================================================== */
   function doPrestige() {
     const g = prestigeGain();
     if (g < 1) return;
-    S = freshState({ total: S.total, fame: S.fame + g, chapter: S.chapter, tut: true, snd: S.snd });
+    const sales = S.shops.reduce((a, s) => a + shopSales(s), 0);
+    const spent = S.shops.reduce((a, s) => a + s.spend, 0);
+    const hist = S.hist.concat([{ sales, spend: spent, fame: g }]).slice(-20);
+    S = freshState({ total: S.total, fame: S.fame + g, chapter: S.chapter, tut: true, snd: S.snd, hist });
     closeSheet();
+    closeLedger();
     save();
     render();
   }
   $('#btnPre').addEventListener('click', () => {
     const g = prestigeGain();
     if (g < 1) {
-      modal('事業再編', `今期の稼ぎが${fmt(PRESTIGE_AT)}円に届くと使えます。店を育てて、大きく稼いでみましょう。`);
+      modal('事業再編', `今期の売上が${fmt(PRESTIGE_AT)}円に届くと使えます。店を育てて、大きく稼いでみましょう。`);
       return;
     }
     modal('事業再編',
       `今の店をすべてリセットして、名声 <b>+${g}</b> を得ます。<br>` +
-      `名声1につき、全収入が+${Math.round(FAME_BONUS * 100)}%になります。よろしいですか？`,
+      `名声1につき、全収入が+${Math.round(FAME_BONUS * 100)}%になります。<br>` +
+      `今期の決算は「過去の期」として残ります。よろしいですか？`,
       { ok: '再編する', cancel: 'やめる', cb: (ok) => { if (ok) doPrestige(); } });
   });
 
@@ -601,7 +608,10 @@
    * 描画
    * ===================================================== */
   function render() {
-    $('#money').textContent = fmt(S.money);
+    const money = fmt(S.money);
+    const moneyEl = $('#money');
+    moneyEl.textContent = money;
+    moneyEl.style.fontSize = money.length > 12 ? '15px' : money.length > 9 ? '18px' : '21px';
     $('#rate').textContent = `毎秒 +${fmt(perSec())}円`;
     $('#btnSound').textContent = S.snd ? '🔊' : '🔇';
 
@@ -614,39 +624,32 @@
     $('#gT').textContent = g.t;
     $('#gP').textContent = Math.floor(ratio * 100) + '%';
     $('#gBar').style.width = (ratio * 100).toFixed(1) + '%';
-    $('#gS').textContent = ratio >= 1 && g.r < 1e9 && g.t.indexOf('おめでとう') < 0
-      ? g.s + '　▶ 今すぐ達成できます！'
-      : g.s;
+    $('#gS').textContent = (ratio >= 1 && !g.done) ? g.s + '　▶ 今すぐ達成できます！' : g.s;
 
-    const last = STORY.length - 1;
-    $('#chap').textContent = S.chapter === last ? '大団円' : (S.chapter === 0 ? '序章' : `第${S.chapter}章`);
+    const lastCh = STORY.length - 1;
+    $('#chap').textContent = S.chapter === lastCh ? '大団円' : (S.chapter === 0 ? '序章' : `第${S.chapter}章`);
     $('#story').textContent = STORY[S.chapter][1];
 
     const pg = prestigeGain();
     $('#btnPre').disabled = pg < 1;
-    $('#preSub').textContent = pg < 1 ? `今期${fmt(PRESTIGE_AT)}円で解放` : `名声 +${pg} を獲得`;
+    $('#preSub').textContent = pg < 1 ? `${fmt(PRESTIGE_AT)}円で解放` : `名声 +${pg}`;
 
-    cells.forEach((r, i) => {
-      if (i === SHOPS.length) return; // 公園
+    const nx = nextPlotIndex();
+    plots.forEach((r, i) => {
       const s = S.shops[i], d = SHOPS[i];
-      r.tile.classList.toggle('lock', !s.open);
-      r.site.classList.toggle('closed', !s.open);
-      r.site.classList.toggle('work', s.open && s.staff > 0);
-      if (s.open && !r.painted) {
-        r.site.style.setProperty('--c1', mix(d.c, 1.22));
-        r.site.style.setProperty('--c2', d.c);
-        r.site.style.setProperty('--d', mix(d.c, 0.7));
-        r.painted = true;
-      }
+      r.el.classList.toggle('closed', !s.open);
+      r.el.classList.toggle('work', s.open && s.staff > 0);
+      r.el.classList.toggle('next', !s.open && i === nx);
+      r.el.classList.toggle('ready', !s.open && S.money >= d.cost);
       r.ic.textContent = s.open ? d.i : '🔒';
-      r.lbl.hidden = !s.open;
-      r.price.textContent = s.open ? '' : `${fmt(d.cost)}円`;
-      r.nm.textContent = s.open ? `${d.s} ・ Lv${s.lv}` : '';
-      r.st.textContent = s.open ? `👤 ${s.staff}` : '';
+      r.nm.textContent = s.open ? d.s : '';
+      r.sub.textContent = s.open ? `Lv${s.lv} ・ 👤${s.staff}` : '';
+      r.price.textContent = s.open ? '' : fmt(d.cost) + '円';
       r.gear.hidden = !s.open;
     });
 
     renderSheet();
+    if (ledgerOpen) renderLedger();
   }
 
   /* =====================================================
@@ -667,28 +670,31 @@
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 1);
     last = now;
-    const r = perSec();
-    if (r > 0) gain(r * dt);
+    if (perSec() > 0) {
+      S.shops.forEach((s, i) => {
+        if (s.open && s.staff > 0) gainShop(i, shopPerSec(i) * dt, 'auto');
+      });
+    }
     uiAcc += dt;
     saveAcc += dt;
     idleAcc += dt;
     if (uiAcc > 0.1) { uiAcc = 0; chapterCheck(); render(); }
     if (saveAcc > 3) { saveAcc = 0; save(); }
-    if (idleAcc > 0.9) { idleAcc = 0; if (r > 0) idleCoin(); }
+    if (idleAcc > 0.9) { idleAcc = 0; if (perSec() > 0) idleCoin(); }
     requestAnimationFrame(frame);
   }
 
   /* =====================================================
    * 起動
    * ===================================================== */
-  window.addEventListener('resize', fitBoard);
-  if (window.ResizeObserver) new ResizeObserver(fitBoard).observe(stage);
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
   const away = Math.min((Date.now() - (S.last || Date.now())) / 1000, AWAY_MAX);
   if (S.tut && away > 60 && perSec() > 0) {
     const x = perSec() * away * AWAY_RATE;
-    gain(x);
+    S.shops.forEach((s, i) => {
+      if (s.open && s.staff > 0) gainShop(i, shopPerSec(i) * away * AWAY_RATE, 'auto');
+    });
     modal('おかえりなさい',
       `留守の間に <b>${fmt(x)}円</b> 稼ぎました。<br><small>離れている間は半分の効率で、最大4時間まで。</small>`);
   }
@@ -697,7 +703,6 @@
     S.tut = true;
   }
 
-  fitBoard();
   chapterCheck();
   render();
   save();
