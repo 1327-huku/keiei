@@ -281,7 +281,9 @@
       '<div class="roof"></div>' +
       '<div class="ic"></div>' +
       '<div class="info"><span class="nm"></span><span class="sub"></span><span class="crew"></span><span class="price"></span></div>' +
-      '<button class="gear" aria-label="管理">⚙</button>';
+      '<button class="gear" aria-label="管理">⚙</button>' +
+      '<span class="crown">👑</span>' +
+      '<div class="earn"><i></i></div>';
     map.appendChild(p);
 
     const r = {
@@ -291,6 +293,8 @@
       nm: p.querySelector('.nm'),
       sub: p.querySelector('.sub'),
       crew: p.querySelector('.crew'),
+      earn: p.querySelector('.earn i'),
+      crown: p.querySelector('.crown'),
       price: p.querySelector('.price'),
       gear: p.querySelector('.gear'),
     };
@@ -496,9 +500,12 @@
       `<div class="stat"><small>従業員</small><b>${s.staff}/${MAX_STAFF}</b></div>` +
       `<div class="stat"><small>毎秒</small><b>+${fmt(shopPerSec(i))}</b></div>` +
       `</div>` +
-      `<p class="sub-info">作業1回 <b>+${fmt(perTap(i))}円</b>　｜　今期の売上 <b>${fmt(shopSales(s))}円</b></p>`;
+      `<p class="sub-info">作業1回 <b>+${fmt(perTap(i))}円</b>　｜　今期の売上 <b>${fmt(shopSales(s))}円</b></p>` +
+      `<div class="share"><i style="width:${(shopSales(s) / Math.max(1, ...S.shops.map(shopSales)) * 100).toFixed(1)}%"></i></div>` +
+      `<p class="share-note">店の中で一番の売上を100%としたときの割合</p>`;
 
     up.textContent = `拡張 Lv${s.lv} → ${s.lv + 1}（${fmt(lvCost(i))}円）`;
+    up.classList.add('up');
     up.disabled = S.money < lvCost(i);
 
     if (s.lv < HIRE_LV) {
@@ -519,6 +526,7 @@
   /* 決算書 */
   function renderLedger() {
     let sales = 0, spent = 0, best = -1, bestV = -1;
+    const maxS = Math.max(1, ...S.shops.map(shopSales));
     const rows = SHOPS.map((d, i) => {
       const s = S.shops[i];
       if (!s.open) {
@@ -533,7 +541,7 @@
       const sign = diff >= 0 ? '+' : '−';
       return `<tr>` +
         `<td class="name">${d.i} ${d.s}<span class="sub2">Lv${s.lv} ・ 👤${s.staff}</span></td>` +
-        `<td>${fmt(sl)}円<span class="sub2">作業 ${fmt(s.tap)} ／ 自動 ${fmt(s.auto)}</span></td>` +
+        `<td>${fmt(sl)}円<span class="bar"><i style="width:${(sl / maxS * 100).toFixed(1)}%"></i></span><span class="sub2">作業 ${fmt(s.tap)} ／ 自動 ${fmt(s.auto)}</span></td>` +
         `<td>${fmt(s.spend)}円</td>` +
         `<td class="${cls}">${sign}${fmt(Math.abs(diff))}円</td>` +
         `</tr>`;
@@ -609,10 +617,10 @@
    * 描画
    * ===================================================== */
   function render() {
-    const money = fmt(S.money);
+    const money = fmt(Math.floor(shownMoney));
     const moneyEl = $('#money');
     moneyEl.textContent = money;
-    moneyEl.style.fontSize = money.length > 12 ? '15px' : money.length > 9 ? '18px' : '21px';
+    fitMoney(money);
     $('#rate').textContent = `毎秒 +${fmt(perSec())}円`;
     $('#btnSound').textContent = S.snd ? '🔊' : '🔇';
 
@@ -636,6 +644,9 @@
     $('#preSub').textContent = pg < 1 ? `${fmt(PRESTIGE_AT)}円で解放` : `名声 +${pg}`;
 
     const nx = nextPlotIndex();
+    const maxS = Math.max(1, ...S.shops.map(shopSales));
+    let bestI = -1, bestSales = 0;
+    S.shops.forEach((s, i) => { if (s.open && shopSales(s) > bestSales) { bestSales = shopSales(s); bestI = i; } });
     plots.forEach((r, i) => {
       const s = S.shops[i], d = SHOPS[i];
       r.el.classList.toggle('closed', !s.open);
@@ -651,6 +662,9 @@
         : '';
       r.price.textContent = s.open ? '' : fmt(d.cost) + '円';
       r.gear.hidden = !s.open;
+      const share = s.open ? shopSales(s) / maxS : 0;
+      r.earn.style.width = (share * 100).toFixed(1) + '%';
+      r.crown.hidden = i !== bestI || bestSales <= 0;
     });
 
     renderSheet();
@@ -661,6 +675,31 @@
    * ゲームループ
    * ===================================================== */
   let last = performance.now();
+  let shownMoney = S.money;
+  const pendingEarn = SHOPS.map(() => 0);
+
+  // 所持金の表示が全桁で収まるよう文字サイズを自動調整
+  function fitMoney(text) {
+    const el = $('#money');
+    if (el.dataset.t === text) return;
+    el.dataset.t = text;
+    let size = 22;
+    el.style.fontSize = size + 'px';
+    while (el.scrollWidth > el.clientWidth + 1 && size > 11) {
+      size--;
+      el.style.fontSize = size + 'px';
+    }
+  }
+
+  // 従業員の稼ぎを店ごとにまとめて「+○○」と表示
+  function flushEarn() {
+    pendingEarn.forEach((v, i) => {
+      if (v <= 0 || !S.shops[i].open) return;
+      const c = centerOf(i);
+      floatAt(c.x, c.y - 26, '+' + fmt(v), 'small');
+      pendingEarn[i] = 0;
+    });
+  }
   let uiAcc = 0, saveAcc = 0, idleAcc = 0;
 
   function idleCoin() {
@@ -677,15 +716,21 @@
     last = now;
     if (perSec() > 0) {
       S.shops.forEach((s, i) => {
-        if (s.open && s.staff > 0) gainShop(i, shopPerSec(i) * dt, 'auto');
+        if (s.open && s.staff > 0) {
+          const x = shopPerSec(i) * dt;
+          gainShop(i, x, 'auto');
+          pendingEarn[i] += x;
+        }
       });
     }
+    shownMoney += (S.money - shownMoney) * Math.min(1, dt * 6);
+    if (Math.abs(S.money - shownMoney) < 1 || S.money < shownMoney) shownMoney = S.money;
     uiAcc += dt;
     saveAcc += dt;
     idleAcc += dt;
     if (uiAcc > 0.1) { uiAcc = 0; chapterCheck(); render(); }
     if (saveAcc > 3) { saveAcc = 0; save(); }
-    if (idleAcc > 0.9) { idleAcc = 0; if (perSec() > 0) idleCoin(); }
+    if (idleAcc > 1.2) { idleAcc = 0; flushEarn(); }
     requestAnimationFrame(frame);
   }
 

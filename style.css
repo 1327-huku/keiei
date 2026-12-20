@@ -515,3 +515,79 @@ table.lg tfoot td { font-weight: 900; border-bottom: none; background: #fdf6e6; 
 .sheet .stat b { color: var(--ink); }
 .stat:nth-child(3) b { color: var(--ok-d); }
 .note { line-height: 1.6; }
+
+/* ---- v7: 拡張ボタン・売上の可視化・細かな作り込み ---- */
+.btn.up {
+  background: linear-gradient(#5aa3e8, #2a6fc0);
+  box-shadow: 0 4px 0 #1d5399;
+  color: #fff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.18);
+}
+.btn.up:active:not(:disabled) { box-shadow: 0 1px 0 #1d5399; }
+.btn.up:disabled { background: #cfd7e2; color: #7d8794; box-shadow: none; text-shadow: none; }
+
+#money { font-variant-numeric: tabular-nums; }
+.money { min-width: 0; }
+
+/* 区画の売上バー（一番稼いでいる店が100%） */
+.earn {
+  position: absolute;
+  left: 12%; right: 12%;
+  bottom: 3px;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.6);
+  overflow: hidden;
+  z-index: 3;
+}
+.earn i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ffd66b, #f08a2c);
+  transition: width 0.6s ease;
+}
+.plot.closed .earn { display: none; }
+.plot.work .earn i { background: linear-gradient(90deg, #8fd08f, #3f9a55); }
+
+.crown {
+  position: absolute;
+  top: -12px; left: 50%;
+  transform: translateX(-50%);
+  font-size: 18px;
+  z-index: 4;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25));
+  animation: float 2s ease-in-out infinite;
+}
+.crown[hidden] { display: none; }
+@keyframes float {
+  0%, 100% { transform: translate(-50%, 0); }
+  50% { transform: translate(-50%, -3px); }
+}
+
+.bar {
+  display: block;
+  height: 5px;
+  margin: 4px 0 2px auto;
+  width: 70%;
+  border-radius: 99px;
+  background: #f1e6c9;
+  overflow: hidden;
+}
+.bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #ffd66b, #f08a2c); }
+
+.share {
+  height: 10px;
+  border-radius: 99px;
+  background: #f1e6c9;
+  overflow: hidden;
+  margin: 2px 0 4px;
+}
+.share i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #8fd08f, #3f9a55); transition: width 0.5s ease; }
+.share-note { margin: 0 0 12px; font-size: 10px; color: var(--mute); font-weight: 700; }
+
+.plot { overflow: visible; }
+.plot.pop { animation: pop 0.25s ease-out; }
+.fl.small { text-shadow: 0 2px 0 #fff, 0 0 8px rgba(255, 255, 255, 0.9); }
+.stat small { letter-spacing: 0.02em; }
