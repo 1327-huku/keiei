@@ -368,3 +368,55 @@ button { font: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .coin, .bld.work .ic { animation: none; }
 }
+
+/* ---- v4: 連打ズーム防止と、文字を立体の外の平面に重ねる ---- */
+html, body, .stage, .board, .cell, .bld, .gear-btn, button { touch-action: manipulation; }
+.stage { position: relative; }
+.bld .ic { font-size: calc(var(--t) * 0.5); }
+.labels { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+.lbl {
+  position: absolute;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+.lbl .nm {
+  background: #fff;
+  border: 2px solid #f0c76e;
+  border-radius: 10px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #5a4632;
+  box-shadow: 0 2px 0 #e0c48a;
+}
+.lbl.closed .nm { background: #fffaf0; border-color: #e0cfa6; color: #9a7a45; box-shadow: 0 2px 0 #e0cfa6; }
+.lbl .st {
+  font-size: 11px;
+  font-weight: 800;
+  color: #3f7f4a;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 8px;
+  padding: 0 7px;
+}
+.lbl .st:empty { display: none; }
+.gear-btn {
+  position: absolute;
+  pointer-events: auto;
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  border: 2px solid #9bb8a8;
+  background: #fff;
+  color: #5b7d6a;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 0 #b9d2c4;
+  z-index: 5;
+}
+.gear-btn[hidden] { display: none; }

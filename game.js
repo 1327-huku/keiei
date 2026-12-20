@@ -257,32 +257,56 @@
    * 盤面の組み立て
    * ===================================================== */
   const board = $('#board');
+  const labels = $('#labels');
   const cells = [];
+
+  // 文字や⚙は、傾いた盤面の外（平面の層）に置く。傾きの影響を受けず読みやすい。
+  function layout() {
+    const base = labels.getBoundingClientRect();
+    cells.forEach((r) => {
+      const b = r.b.getBoundingClientRect();
+      r.lbl.style.left = (b.left + b.width / 2 - base.left) + 'px';
+      r.lbl.style.top = (b.bottom - base.top + 6) + 'px';
+      r.gear.style.left = (b.left - base.left - 10) + 'px';
+      r.gear.style.top = (b.top - base.top - 10) + 'px';
+    });
+  }
+  window.addEventListener('resize', layout);
 
   SHOPS.forEach((d, i) => {
     const el = document.createElement('div');
     el.className = 'cell';
     const b = document.createElement('div');
     b.className = 'bld closed';
-    b.innerHTML = '<span class="lv"></span><span class="gear">⚙</span><span class="ic"></span><span class="nm"></span><span class="st"></span>';
+    b.innerHTML = '<span class="ic"></span>';
     el.appendChild(b);
     board.appendChild(el);
+
+    const lbl = document.createElement('div');
+    lbl.className = 'lbl';
+    lbl.innerHTML = '<span class="nm"></span><span class="st"></span>';
+    labels.appendChild(lbl);
+
+    const gear = document.createElement('button');
+    gear.className = 'gear-btn';
+    gear.textContent = '⚙';
+    gear.setAttribute('aria-label', '管理');
+    labels.appendChild(gear);
+
     const r = {
-      el, b,
-      lv: b.querySelector('.lv'),
-      gear: b.querySelector('.gear'),
+      el, b, lbl, gear,
       ic: b.querySelector('.ic'),
-      nm: b.querySelector('.nm'),
-      st: b.querySelector('.st'),
+      nm: lbl.querySelector('.nm'),
+      st: lbl.querySelector('.st'),
     };
     cells.push(r);
     b.addEventListener('click', (e) => onBuild(i, e));
-    r.gear.addEventListener('click', (e) => { e.stopPropagation(); openSheet(i); });
+    gear.addEventListener('click', (e) => { e.stopPropagation(); openSheet(i); });
   });
 
   const park = document.createElement('div');
   park.className = 'cell park';
-  park.innerHTML = '<div class="bld park"><span class="ic">🌳</span><span class="nm">公園</span></div>';
+  park.innerHTML = '<div class="bld park"><span class="ic">🌳</span></div>';
   board.appendChild(park);
 
   /* =====================================================
@@ -544,12 +568,13 @@
         r.b.style.removeProperty('--d3');
       }
       r.ic.textContent = s.open ? d.i : '🔒';
-      r.nm.textContent = s.open ? d.s : fmt(d.cost) + '円';
-      r.lv.textContent = s.open ? 'Lv' + s.lv : '';
-      r.st.textContent = s.open && s.staff ? '👤' + s.staff : '';
-      r.gear.style.display = s.open ? '' : 'none';
+      r.lbl.classList.toggle('closed', !s.open);
+      r.nm.textContent = s.open ? `${d.s} ・ Lv${s.lv}` : `${fmt(d.cost)}円`;
+      r.st.textContent = s.open ? `👤 ${s.staff}` : '';
+      r.gear.hidden = !s.open;
     });
 
+    layout();
     renderSheet();
   }
 
