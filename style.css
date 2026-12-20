@@ -490,3 +490,28 @@ table.lg tfoot td { font-weight: 900; border-bottom: none; background: #fdf6e6; 
 @media (prefers-reduced-motion: reduce) {
   .coin, .plot.work .ic, .plot.next { animation: none; }
 }
+
+/* ---- v6: 従業員の見える化と細かな調整 ---- */
+.crew {
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 999px;
+  padding: 1px 6px;
+  letter-spacing: -1px;
+}
+.crew:empty { display: none; }
+.plot.work { box-shadow: 0 5px 0 #7fae4f, inset 0 0 0 2px rgba(255, 255, 255, 0.6); }
+.plot.work .sub { background: #cfeed4; }
+.plot.pop .ic { animation: none; }
+.plot.work .ic { animation: bob 2.4s ease-in-out infinite; }
+.plot:active:not(.park) { transform: translateY(2px); }
+.plot { transition: transform 0.08s; }
+.sub { font-variant-numeric: tabular-nums; }
+#money { transition: font-size 0.2s; }
+.sheet .stat b { color: var(--ink); }
+.stat:nth-child(3) b { color: var(--ok-d); }
+.note { line-height: 1.6; }

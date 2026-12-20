@@ -280,7 +280,7 @@
     p.innerHTML =
       '<div class="roof"></div>' +
       '<div class="ic"></div>' +
-      '<div class="info"><span class="nm"></span><span class="sub"></span><span class="price"></span></div>' +
+      '<div class="info"><span class="nm"></span><span class="sub"></span><span class="crew"></span><span class="price"></span></div>' +
       '<button class="gear" aria-label="管理">⚙</button>';
     map.appendChild(p);
 
@@ -290,6 +290,7 @@
       ic: p.querySelector('.ic'),
       nm: p.querySelector('.nm'),
       sub: p.querySelector('.sub'),
+      crew: p.querySelector('.crew'),
       price: p.querySelector('.price'),
       gear: p.querySelector('.gear'),
     };
@@ -511,7 +512,7 @@
     } else {
       hire.disabled = S.money < hireCost(i);
       hire.textContent = `従業員を雇う（${fmt(hireCost(i))}円）`;
-      note.textContent = '従業員は、あなたが何もしなくても毎秒お金を稼ぎます。';
+      note.textContent = `1人雇うと毎秒 +${fmt(perStaff(i))}円 増えます（作業の収入は変わりません）。`;
     }
   }
 
@@ -643,7 +644,11 @@
       r.el.classList.toggle('ready', !s.open && S.money >= d.cost);
       r.ic.textContent = s.open ? d.i : '🔒';
       r.nm.textContent = s.open ? d.s : '';
-      r.sub.textContent = s.open ? `Lv${s.lv} ・ 👤${s.staff}` : '';
+      const inc = shopPerSec(i);
+      r.sub.textContent = s.open ? (inc > 0 ? `Lv${s.lv} ・ 毎秒+${fmt(inc)}円` : `Lv${s.lv}`) : '';
+      r.crew.textContent = s.open && s.staff > 0
+        ? '🧑'.repeat(Math.min(s.staff, 6)) + (s.staff > 6 ? `+${s.staff - 6}` : '')
+        : '';
       r.price.textContent = s.open ? '' : fmt(d.cost) + '円';
       r.gear.hidden = !s.open;
     });
