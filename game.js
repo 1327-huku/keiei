@@ -15,6 +15,24 @@
   const HIRE_GROWTH = 1.5;
   const PRESTIGE_AT = 1e8;
   const FAME_BONUS = 0.25;
+  const INVEST_MIN = 100;        // 投資の最低額
+  const OFFER_MIN_MONEY = 300;   // この所持金から怪しい男が来る
+  const OFFER_GAP = [180, 360];  // 次の持ち込みまでの秒数（範囲）
+  const MAX_DEALS = 2;           // 同時に運用できる件数
+
+  // 運用の結果パターン：[確率, 倍率, 表示名]。倍率0は全額損失
+  const DEAL_TIERS = {
+    low:  { risk: 1, dur: 60,  odds: [[0.1, 0.8, '少し損をした'], [0.6, 1.1, 'まずまずの利益'], [0.3, 1.3, '堅実に増えた']] },
+    mid:  { risk: 2, dur: 120, odds: [[0.2, 0.4, '大きく減った'], [0.3, 0.9, 'ほぼ変わらず'], [0.3, 1.5, '利益が出た'], [0.15, 2.4, '大当たり'], [0.05, 0, '全額を失った']] },
+    high: { risk: 3, dur: 180, odds: [[0.3, 0, '紙くずになった'], [0.25, 0.5, '半分になった'], [0.2, 1.2, '少し利益'], [0.15, 3, '大儲け'], [0.1, 5, '億万長者の夢']] },
+  };
+  const DEAL_PITCH = [
+    { name: '幻の金鉱株',         tier: 'mid',  talk: 'この鉱山、まだ誰も掘っていないんです。今だけ権利が買えましてね…' },
+    { name: '宇宙旅行ツアー券',   tier: 'high', talk: '来年、月に店を出す計画があるんです。先行出資は今しかありません。' },
+    { name: '街角の安定ファンド', tier: 'low',  talk: '派手な話はしません。毎月コツコツ増える、地味で確かな運用ですよ。' },
+    { name: '古美術の隠しルート', tier: 'high', talk: 'とある蔵から、本物の名画が出てきました。…詳しくは言えません。' },
+    { name: '商店街の新事業',     tier: 'mid',  talk: '商店街の皆さんも出資してくれています。君も一口どうだい？' },
+  ];
 
   /* =====================================================
    * データ（並び順＝地図上の配置。食→趣味→癒し→公共の順）
@@ -107,6 +125,10 @@
       tut: !!keep.tut,
       snd: keep.snd !== false,
       hist: keep.hist || [],         // 過去の期の記録
+      inv: keep.inv || [],           // 運用中の投資
+      invPL: 0,                      // 今期の投資損益
+      offerAt: keep.offerAt || 0,    // 次に怪しい男が来る時刻
+      dealsSeen: keep.dealsSeen || 0,
       last: Date.now(),
       shops: SHOPS.map((_, i) => newShop(i === 0)),
     };
@@ -133,6 +155,10 @@
     spend: +s.spend || 0,
   }));
   S.hist = Array.isArray(S.hist) ? S.hist : [];
+  S.inv = Array.isArray(S.inv) ? S.inv : [];
+  S.invPL = +S.invPL || 0;
+  S.offerAt = +S.offerAt || 0;
+  S.dealsSeen = +S.dealsSeen || 0;
   if (typeof S.snd !== 'boolean') S.snd = true;
 
   /* =====================================================
@@ -570,6 +596,7 @@
       `<td class="${total >= 0 ? 'pos' : 'neg'}">${total >= 0 ? '+' : '−'}${fmt(Math.abs(total))}円</td></tr></tfoot>` +
       `</table></div>` +
       `<p class="lg-note">売上は作業と従業員の収入の合計、投資は開店・拡張・雇用の費用です。</p>` +
+      `<p class="lg-note">怪しい男の投資損益（今期）：<b class="${S.invPL >= 0 ? 'pos' : 'neg'}">${S.invPL >= 0 ? '+' : '−'}${fmt(Math.abs(S.invPL))}円</b>　運用中 ${S.inv.length}件</p>` +
       (hist ? `<h4 style="margin:14px 0 0;font-size:13px">過去の期</h4>${hist}` : '');
   }
 
@@ -581,8 +608,11 @@
     if (g < 1) return;
     const sales = S.shops.reduce((a, s) => a + shopSales(s), 0);
     const spent = S.shops.reduce((a, s) => a + s.spend, 0);
-    const hist = S.hist.concat([{ sales, spend: spent, fame: g }]).slice(-20);
-    S = freshState({ total: S.total, fame: S.fame + g, chapter: S.chapter, tut: true, snd: S.snd, hist });
+    const hist = S.hist.concat([{ sales, spend: spent, fame: g, pl: S.invPL }]).slice(-20);
+    S = freshState({
+      total: S.total, fame: S.fame + g, chapter: S.chapter, tut: true, snd: S.snd, hist,
+      inv: S.inv, offerAt: S.offerAt, dealsSeen: S.dealsSeen,
+    });
     closeSheet();
     closeLedger();
     save();
@@ -612,6 +642,121 @@
     save();
     render();
   });
+
+  /* =====================================================
+   * 怪しい男と資産運用（ハイリスク・ハイリターン）
+   * 結果は運用の開始時に決まるが、終わるまで表示されない
+   * ===================================================== */
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  let pendingDeal = null;
+
+  function scheduleOffer() {
+    const sec = OFFER_GAP[0] + Math.random() * (OFFER_GAP[1] - OFFER_GAP[0]);
+    S.offerAt = Date.now() + sec * 1000;
+  }
+  function drawOutcome(tier) {
+    const r = Math.random();
+    let acc = 0;
+    const odds = DEAL_TIERS[tier].odds;
+    for (const o of odds) {
+      acc += o[0];
+      if (r < acc) return o;
+    }
+    return odds[odds.length - 1];
+  }
+  function fmtTime(ms) {
+    const s = Math.ceil(ms / 1000);
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function showOffer() {
+    const p = pick(DEAL_PITCH);
+    const t = DEAL_TIERS[p.tier];
+    pendingDeal = p;
+    const first = S.dealsSeen === 0;
+    $('#dName').textContent = p.name;
+    $('#dTalk').textContent = (first ? 'はじめまして、怪しい者ではありません。' : '') + p.talk;
+    $('#dRisk').textContent = `リスク ${'★'.repeat(t.risk)}${'☆'.repeat(3 - t.risk)}`;
+    $('#dTime').textContent = `運用期間 ${t.dur}秒`;
+    $('#dOdds').innerHTML = t.odds.map((o) =>
+      `<div class="odd"><span>${o[2]}</span><b class="${o[1] >= 1 ? 'pos' : 'neg'}">${o[1] === 0 ? '全損' : '×' + o[1]}</b><em>${Math.round(o[0] * 100)}%</em></div>`
+    ).join('');
+    document.querySelectorAll('.amt').forEach((b) => {
+      const amt = Math.floor(S.money * (+b.dataset.p));
+      b.textContent = `${Math.round(b.dataset.p * 100)}%（${fmt(amt)}円）`;
+      b.disabled = amt < INVEST_MIN || S.inv.length >= MAX_DEALS;
+    });
+    $('#dFull').hidden = S.inv.length < MAX_DEALS;
+    $('#deal').classList.add('show');
+  }
+  function closeOffer() {
+    $('#deal').classList.remove('show');
+    pendingDeal = null;
+  }
+  $('#dNo').addEventListener('click', () => { closeOffer(); scheduleOffer(); });
+  document.querySelectorAll('.amt').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (!pendingDeal) return;
+      const amt = Math.floor(S.money * (+b.dataset.p));
+      if (amt < INVEST_MIN || amt > S.money || S.inv.length >= MAX_DEALS) return;
+      const o = drawOutcome(pendingDeal.tier);
+      const t = DEAL_TIERS[pendingDeal.tier];
+      S.money -= amt;
+      S.inv.push({ name: pendingDeal.name, tier: pendingDeal.tier, amt, mult: o[1], label: o[2], endAt: Date.now() + t.dur * 1000 });
+      S.dealsSeen++;
+      closeOffer();
+      scheduleOffer();
+      beep(520, 0.12, 'triangle', 0.05);
+      const c = { x: innerWidth / 2, y: innerHeight * 0.4 };
+      floatAt(c.x, c.y, `💼 ${fmt(amt)}円を運用`, 'gold');
+      save();
+      render();
+    });
+  });
+
+  function checkOffer() {
+    if (pendingDeal || $('#deal').classList.contains('show')) return;
+    if (!S.tut || modalOpen || modalQ.length) return;
+    if (S.money < OFFER_MIN_MONEY || S.inv.length >= MAX_DEALS) return;
+    if (Date.now() >= S.offerAt) showOffer();
+  }
+
+  // 運用が終わったものを精算する（オフライン中に終わっていた分も含む）
+  function settleDeals() {
+    if (!S.inv.length) return;
+    const now = Date.now();
+    const done = S.inv.filter((d) => now >= d.endAt);
+    if (!done.length) return;
+    S.inv = S.inv.filter((d) => now < d.endAt);
+    done.forEach((d) => {
+      const back = d.amt * d.mult;
+      const diff = back - d.amt;
+      S.money += back;
+      S.invPL += diff;
+      const title = d.mult >= 2 ? '大成功！' : d.mult >= 1 ? '運用成功' : d.mult > 0 ? '運用失敗…' : '全額損失…';
+      modal(title,
+        `<b>${d.name}</b>：${d.label}<br>` +
+        `投資 ${fmt(d.amt)}円 → 戻り ${fmt(back)}円<br>` +
+        `差引 <b class="${diff >= 0 ? 'pos' : 'neg'}">${diff >= 0 ? '+' : '−'}${fmt(Math.abs(diff))}円</b>`);
+      beep(diff >= 0 ? 990 : 220, 0.25, 'triangle', 0.05);
+    });
+    save();
+  }
+
+  function renderInv() {
+    const bar = $('#invBar');
+    if (!S.inv.length) { bar.hidden = true; bar.innerHTML = ''; return; }
+    bar.hidden = false;
+    bar.innerHTML = S.inv.map((d) => {
+      const total = DEAL_TIERS[d.tier].dur * 1000;
+      const left = Math.max(0, d.endAt - Date.now());
+      const pct = (100 * (1 - left / total)).toFixed(1);
+      return `<div class="deal-row"><span class="dn">💼 ${d.name}</span>` +
+        `<span class="dt">${fmtTime(left)}</span>` +
+        `<div class="dbar"><i style="width:${pct}%"></i></div>` +
+        `<span class="da">${fmt(d.amt)}円</span></div>`;
+    }).join('');
+  }
 
   /* =====================================================
    * 描画
@@ -668,6 +813,7 @@
     });
 
     renderSheet();
+    renderInv();
     if (ledgerOpen) renderLedger();
   }
 
@@ -728,7 +874,7 @@
     uiAcc += dt;
     saveAcc += dt;
     idleAcc += dt;
-    if (uiAcc > 0.1) { uiAcc = 0; chapterCheck(); render(); }
+    if (uiAcc > 0.1) { uiAcc = 0; chapterCheck(); settleDeals(); checkOffer(); render(); }
     if (saveAcc > 3) { saveAcc = 0; save(); }
     if (idleAcc > 1.2) { idleAcc = 0; flushEarn(); }
     requestAnimationFrame(frame);
@@ -753,7 +899,9 @@
     S.tut = true;
   }
 
+  if (!S.offerAt) scheduleOffer();
   chapterCheck();
+  settleDeals();
   render();
   save();
   requestAnimationFrame(frame);
