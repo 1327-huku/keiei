@@ -19,16 +19,30 @@
   const OFFER_MIN_MONEY = 300;   // この所持金から怪しい男が来る
   const OFFER_GAP = [180, 360];  // 次の持ち込みまでの秒数（範囲）
   const MAX_DEALS = 2;           // 同時に運用できる件数
-  const HIST_LEN = 60;           // 株価の履歴（グラフの点の数）
+  const HIST_LEN = 60;           // 株価の履歴（短期グラフの点の数）
+  const LONG_LEN = 120;          // 長期グラフの点の数
+  const LONG_EVERY = 15;         // 長期グラフに記録する間隔（秒）
+  const DIV_EVERY = 30;          // 配当の間隔（秒）
+  const COMBO_WINDOW = 1000;     // コンボが続く猶予（ミリ秒）
+  const COMBO_MAX = 50;          // コンボの上限（+1%ずつ、最大+50%）
+  const GOLD_GAP = [50, 110];    // 金のコインが出る間隔（秒）
 
-  // 株の銘柄。vol は1秒ごとの値動きの大きさ（大きいほど激しく動く）
+  /* 株の銘柄
+   *  vol : 1秒ごとの値動きの大きさ（大きいほど激しい）
+   *  g   : 1秒あたりの成長率（長期的に右肩上がりになる力）
+   *  div : 配当（30秒ごとに評価額のこの割合がもらえる）
+   * 値動きはランダムですが、「成長する基準価格」に引き戻されるので、
+   * 短期的には荒れても、長い目で見れば上がっていきます。 */
   const STOCK_DEFS = [
-    { name: '安定商事',       sector: '商社', base: 2000, vol: 0.007 },
-    { name: '屋台フーズ',     sector: '食品', base: 1200, vol: 0.012 },
-    { name: '黒川グループ',   sector: '大手', base: 3000, vol: 0.02 },
-    { name: 'ゆめ鉱業',       sector: '鉱山', base: 800,  vol: 0.035 },
-    { name: '月面ツーリズム', sector: '宇宙', base: 500,  vol: 0.05 },
+    { name: '安定商事',       sector: '商社', base: 2000, vol: 0.007, g: 0.00010, div: 0.0008 },
+    { name: '屋台フーズ',     sector: '食品', base: 1200, vol: 0.012, g: 0.00013, div: 0.0005 },
+    { name: '黒川グループ',   sector: '大手', base: 3000, vol: 0.02,  g: 0.00016, div: 0.0003 },
+    { name: 'ゆめ鉱業',       sector: '鉱山', base: 800,  vol: 0.035, g: 0.00022, div: 0 },
+    { name: '月面ツーリズム', sector: '宇宙', base: 500,  vol: 0.05,  g: 0.00030, div: 0 },
   ];
+  const PULL = 0.01;             // 基準価格へ引き戻す強さ
+  const NEWS_CHANCE = 0.01;      // 1秒あたりにニュースが出る確率
+  const NEWS_UP = 0.62;          // ニュースが好材料である確率
 
   // 運用の結果パターン：[確率, 倍率, 表示名]。倍率0は全額損失
   const DEAL_TIERS = {
@@ -60,7 +74,6 @@
     { n: '老人ホーム',         s: 'ホーム',     i: '🏡', c: '#bfe6a0', cost: 2e10, b: 1e5 },
     { n: 'ホテル',             s: 'ホテル',     i: '🏨', c: '#93c9f2', cost: 2e11, b: 6e5 },
   ];
-  const PARK = SHOPS.length; // 11番目の区画は公園（3列×4行に並ぶ）
 
   const RANKS = [
     [0,    '🏪', '屋台主'],
@@ -80,22 +93,28 @@
     [1e13, '海外からも投資の話が届きはじめた。大富豪への道が見えてきた。'],
     [1e15, 'ついに大富豪！ 祖父の屋台は今も本店として残っている。ありがとう、そして次の夢へ。'],
   ];
+  const AVATARS = ['🧑‍🍳', '🧑‍🍳', '🕴️', '🧑‍💼', '🤝', '🏥', '✈️', '👑'];
 
   const TUT = [
-    ['店をタップしよう', '開店している店をタップすると、作業をしてお金が手に入ります。まずは何度もタップして資金を貯めましょう。'],
-    ['店を育てよう', '店の角の⚙を押すと管理画面が開きます。「拡張」でレベルが上がり、作業と毎秒の収入が増えます。'],
+    ['店をタップしよう', '開店している店をタップすると、作業をしてお金が手に入ります。すばやく連打すると「コンボ」でさらに稼げます。'],
+    ['店を育てよう', '店の角の⚙を押すと管理画面が開きます。「拡張」でレベルが上がり、作業と毎秒の収入が増えます。×5やMAXでまとめ買いもできます。'],
     ['従業員を雇おう', `店のレベルが${HIRE_LV}以上になると「雇う」ができます。従業員は、あなたが何もしなくても毎秒お金を稼いでくれます。`],
     ['店を増やそう', '価格の書いてある区画をタップすると、お店を開けます。貯まったお金で、好きな店から順に開店しましょう。'],
+    ['金のコインを探せ', '画面を横切る「金のコイン」をタップするとボーナス！ 見逃さないでね。株の配当や実績ボーナスもあります。'],
     ['決算書で確認', '下の「決算書」では、店ごとの売上・投資・差引が見られます。どの店が稼いでいるか確認して、次の投資を決めましょう。'],
-    ['大富豪を目指そう', '「事業再編」で名声を得ると、全収入が上がります。ストーリーが進むと、最後は大富豪です！'],
+    ['大富豪を目指そう', '「事業再編」で名声を得ると、全収入が上がります。株は長い目で見ると上がっていきます。最後は大富豪です！'],
   ];
 
   /* =====================================================
-   * 金額の表示：万・億・兆と、下の桁まで全部見せる
-   * 例：1059177 → 105万9,177 ／ 2000000000 → 20億
+   * 小さな道具
    * ===================================================== */
   const $ = (s) => document.querySelector(s);
   const nf = (v) => v.toLocaleString('ja-JP');
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const randRange = (r) => r[0] + Math.random() * (r[1] - r[0]);
+
+  // 金額の表示：万・億・兆と、下の桁まで全部見せる（例：1059177 → 105万9,177）
   function fmt(n) {
     n = Math.floor(n);
     if (!isFinite(n)) return '∞';
@@ -110,13 +129,25 @@
     if (r > 0 || out === '') out += nf(r);
     return out;
   }
-
-  // f<1 で暗く、f>1 で白に寄せて明るくする
-  function mix(hex, f) {
-    const n = parseInt(hex.slice(1), 16);
-    const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) =>
-      f <= 1 ? Math.round(v * f) : Math.round(v + (255 - v) * (f - 1)));
-    return '#' + ch.map((v) => v.toString(16).padStart(2, '0')).join('');
+  // 略表示：万までの概数（例 1億2345万）
+  function fmtShort(n) {
+    n = Math.floor(n);
+    if (n < 1e4) return nf(n);
+    let r = n;
+    const kei = Math.floor(r / 1e16); r -= kei * 1e16;
+    const cho = Math.floor(r / 1e12); r -= cho * 1e12;
+    const oku = Math.floor(r / 1e8);  r -= oku * 1e8;
+    const man = Math.floor(r / 1e4);
+    const seg = (v, u) => (v > 0 ? nf(v) + u : '');
+    return seg(kei, '京') + seg(cho, '兆') + seg(oku, '億') + seg(man, '万');
+  }
+  const signed = (v, round) => {
+    const a = Math.abs(round ? Math.round(v) : v);
+    return (v >= 0 ? '+' : '−') + fmt(a);
+  };
+  // 同じ内容なら書き換えない（スクロールやちらつきを防ぐ）
+  function setHtml(el, html) {
+    if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
   }
 
   /* =====================================================
@@ -124,6 +155,9 @@
    * ===================================================== */
   const newShop = (open) => ({ open: !!open, lv: 1, staff: 0, tap: 0, auto: 0, spend: 0 });
 
+  function makeStocks() {
+    return STOCK_DEFS.map((d, k) => ({ id: k, price: d.base, hist: [d.base], lh: [d.base], n: 0, avg: 0 }));
+  }
   function freshState(keep) {
     keep = keep || {};
     return {
@@ -138,11 +172,18 @@
       inv: keep.inv || [],           // 運用中の投資
       invPL: 0,                      // 今期の投資損益
       stocks: keep.stocks || makeStocks(), // 株（事業再編後も保有を引き継ぐ）
+      stockT: keep.stockT || 0,      // 株式市場の経過秒数（成長する基準価格に使う）
       stockPL: 0,                    // 今期の株の実現損益
+      divTotal: keep.divTotal || 0,  // 受け取った配当の合計
       miniPL: 0,                     // 今期のミニゲーム収支
       miniBest: keep.miniBest || 0,  // ミニゲームの最高配当
+      miniWins: keep.miniWins || 0,
       offerAt: keep.offerAt || 0,    // 次に怪しい男が来る時刻
       dealsSeen: keep.dealsSeen || 0,
+      taps: keep.taps || 0,
+      maxCombo: keep.maxCombo || 0,
+      goldCount: keep.goldCount || 0,
+      achv: keep.achv || [],
       last: Date.now(),
       shops: SHOPS.map((_, i) => newShop(i === 0)),
     };
@@ -161,26 +202,20 @@
 
   let S = load() || freshState();
   S.shops = S.shops.map((s) => ({
-    open: !!s.open,
-    lv: s.lv || 1,
-    staff: s.staff || 0,
-    tap: +s.tap || 0,
-    auto: +s.auto || 0,
-    spend: +s.spend || 0,
+    open: !!s.open, lv: s.lv || 1, staff: s.staff || 0,
+    tap: +s.tap || 0, auto: +s.auto || 0, spend: +s.spend || 0,
   }));
   S.hist = Array.isArray(S.hist) ? S.hist : [];
   S.inv = Array.isArray(S.inv) ? S.inv : [];
-  S.invPL = +S.invPL || 0;
-  S.offerAt = +S.offerAt || 0;
-  S.dealsSeen = +S.dealsSeen || 0;
-  S.stockPL = +S.stockPL || 0;
-  S.miniPL = +S.miniPL || 0;
-  S.miniBest = +S.miniBest || 0;
+  S.achv = Array.isArray(S.achv) ? S.achv : [];
+  ['invPL', 'offerAt', 'dealsSeen', 'stockPL', 'stockT', 'divTotal', 'miniPL', 'miniBest', 'miniWins', 'taps', 'maxCombo', 'goldCount']
+    .forEach((k) => { S[k] = +S[k] || 0; });
   S.stocks = Array.isArray(S.stocks) && S.stocks.length === STOCK_DEFS.length
     ? S.stocks.map((st, k) => ({
         id: k,
         price: +st.price || STOCK_DEFS[k].base,
         hist: Array.isArray(st.hist) && st.hist.length ? st.hist.slice(-HIST_LEN) : [STOCK_DEFS[k].base],
+        lh: Array.isArray(st.lh) && st.lh.length ? st.lh.slice(-LONG_LEN) : [+st.price || STOCK_DEFS[k].base],
         n: +st.n || 0,
         avg: +st.avg || 0,
       }))
@@ -195,10 +230,40 @@
   const perStaff = (i) => SHOPS[i].b * STAFF_RATE * S.shops[i].lv * mult();
   const shopPerSec = (i) => (S.shops[i].open ? S.shops[i].staff * perStaff(i) : 0);
   const perSec = () => SHOPS.reduce((a, _, i) => a + shopPerSec(i), 0);
-  const lvCost = (i) => Math.ceil(SHOPS[i].b * 15 * Math.pow(LV_GROWTH, S.shops[i].lv - 1));
-  const hireCost = (i) => Math.ceil(SHOPS[i].b * 40 * Math.pow(HIRE_GROWTH, S.shops[i].staff));
+  const lvUnit = (i, lv) => Math.ceil(SHOPS[i].b * 15 * Math.pow(LV_GROWTH, lv - 1));
+  const hireUnit = (i, st) => Math.ceil(SHOPS[i].b * 40 * Math.pow(HIRE_GROWTH, st));
+  const lvCost = (i) => lvUnit(i, S.shops[i].lv);
+  const hireCost = (i) => hireUnit(i, S.shops[i].staff);
   const prestigeGain = () => Math.floor(Math.sqrt(S.run / PRESTIGE_AT));
   const shopSales = (s) => (s.tap || 0) + (s.auto || 0);
+  const maxTapNow = () => S.shops.reduce((a, s, i) => (s.open ? Math.max(a, perTap(i)) : a), 0);
+
+  // まとめ買い（×1 / ×5 / MAX）
+  let buyMode = '1';
+  function calcLv(i) {
+    let cost = 0, n = 0, lv = S.shops[i].lv;
+    const want = buyMode === 'max' ? 500 : +buyMode;
+    while (n < want) {
+      const c = lvUnit(i, lv);
+      if (buyMode === 'max' && cost + c > S.money) break;
+      cost += c; lv++; n++;
+    }
+    if (n === 0) { cost = lvUnit(i, lv); n = 1; }
+    return { n, cost };
+  }
+  function calcHire(i) {
+    const s = S.shops[i];
+    const room = MAX_STAFF - s.staff;
+    let cost = 0, n = 0;
+    const want = Math.min(room, buyMode === 'max' ? MAX_STAFF : +buyMode);
+    while (n < want) {
+      const c = hireUnit(i, s.staff + n);
+      if (buyMode === 'max' && cost + c > S.money) break;
+      cost += c; n++;
+    }
+    if (n === 0 && room > 0) { cost = hireUnit(i, s.staff); n = 1; }
+    return { n, cost };
+  }
 
   // 売上を店ごとに記録する（kind は 'tap' か 'auto'）
   function gainShop(i, x, kind) {
@@ -218,7 +283,7 @@
    * 効果音
    * ===================================================== */
   let audio = null;
-  function beep(freq, dur, type, vol) {
+  function beep(freq, dur, type, vol, delay) {
     if (!S.snd) return;
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
@@ -229,7 +294,7 @@
       g.gain.value = vol || 0.05;
       o.connect(g);
       g.connect(audio.destination);
-      const t = audio.currentTime;
+      const t = audio.currentTime + (delay || 0);
       o.start(t);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.stop(t + dur);
@@ -238,6 +303,112 @@
   function coinSound() {
     beep(1320, 0.07, 'triangle', 0.06);
     setTimeout(() => beep(1760, 0.09, 'triangle', 0.05), 50);
+  }
+  // 小さなファンファーレ
+  function chime(notes, step) {
+    (notes || [660, 880, 1320]).forEach((f, k) => beep(f, 0.18, 'triangle', 0.055, k * (step || 0.09)));
+  }
+
+  /* =====================================================
+   * 演出（数字・コイン・きらきら・紙吹雪・トースト）
+   * ===================================================== */
+  function pt(e) {
+    return { x: (e && e.clientX) || innerWidth / 2, y: (e && e.clientY) || innerHeight / 2 };
+  }
+  function floatAt(x, y, txt, cls) {
+    const layer = $('#fx');
+    if (layer.childElementCount > 70) return;
+    const d = document.createElement('div');
+    d.className = 'fl ' + (cls || '');
+    d.textContent = txt;
+    d.style.left = Math.max(70, Math.min(innerWidth - 70, x)) + 'px';   // 画面の端で切れないように
+    d.style.top = y + 'px';
+    layer.appendChild(d);
+    setTimeout(() => d.remove(), 1400);
+  }
+  function burst(x, y, items, n, spread) {
+    const layer = $('#fx');
+    if (layer.childElementCount > 90) return;
+    spread = spread || 80;
+    for (let k = 0; k < n; k++) {
+      const d = document.createElement('span');
+      d.className = 'pt';
+      d.textContent = pick(items);
+      d.style.left = x + 'px';
+      d.style.top = y + 'px';
+      layer.appendChild(d);
+      const ang = Math.random() * Math.PI * 2;
+      const dist = spread * 0.4 + Math.random() * spread;
+      const dx = Math.cos(ang) * dist;
+      const dy = Math.sin(ang) * dist - 30;
+      d.animate([
+        { transform: 'translate(-50%, -50%) scale(0.5)', opacity: 1 },
+        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(1.1)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(calc(-50% + ${dx * 1.1}px), calc(-50% + ${dy + 70}px)) scale(0.7)`, opacity: 0 },
+      ], { duration: 750 + Math.random() * 350, easing: 'ease-out' }).onfinish = () => d.remove();
+    }
+  }
+  function confetti(big) {
+    const items = ['🎉', '✨', '⭐', '🪙', '🎊', '💛'];
+    const n = big ? 5 : 3;
+    for (let k = 0; k < n; k++) {
+      setTimeout(() => burst(innerWidth * (0.15 + Math.random() * 0.7), innerHeight * (0.2 + Math.random() * 0.2), items, big ? 10 : 7, 120), k * 140);
+    }
+  }
+  function toast(icon, title, sub) {
+    const wrap = $('#toasts');
+    while (wrap.childElementCount >= 3) wrap.firstElementChild.remove();
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.innerHTML = `<span class="ti">${icon}</span><div><b>${title}</b><small>${sub || ''}</small></div>`;
+    wrap.appendChild(t);
+    setTimeout(() => t.remove(), 3500);
+  }
+  function centerOf(i) {
+    const r = plots[i].el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height * 0.4 };
+  }
+  function flash(i, cls) {
+    const el = plots[i].el;
+    el.classList.remove('pop', 'lvup');
+    void el.offsetWidth;
+    el.classList.add(cls || 'pop');
+  }
+  function bumpMoney() {
+    const m = $('#moneyBox');
+    m.classList.remove('bump');
+    void m.offsetWidth;
+    m.classList.add('bump');
+  }
+  function coinFly(e) {
+    const layer = $('#fx');
+    if (layer.childElementCount > 70) return;
+    const from = pt(e);
+    const to = $('#moneyBox').getBoundingClientRect();
+    const el = document.createElement('div');
+    el.className = 'coin-fly';
+    el.textContent = '🪙';
+    el.style.left = from.x + 'px';
+    el.style.top = from.y + 'px';
+    layer.appendChild(el);
+    const dx = to.left + to.width / 2 - from.x;
+    const dy = to.top + to.height / 2 - from.y;
+    el.animate([
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.6)`, opacity: 0.9 },
+    ], { duration: 550, easing: 'cubic-bezier(.5,0,.8,.4)' }).onfinish = () => el.remove();
+  }
+  function ripple(i, e) {
+    const el = plots[i].el;
+    const r = el.getBoundingClientRect();
+    const p = pt(e);
+    const d = document.createElement('span');
+    d.className = 'rip';
+    d.style.left = (p.x - r.left) + 'px';
+    d.style.top = (p.y - r.top) + 'px';
+    el.appendChild(d);
+    d.animate([{ transform: 'translate(-50%,-50%) scale(0.4)', opacity: 0.9 }, { transform: 'translate(-50%,-50%) scale(4.2)', opacity: 0 }],
+      { duration: 480, easing: 'ease-out' }).onfinish = () => d.remove();
   }
 
   /* =====================================================
@@ -283,14 +454,68 @@
     while (S.chapter < STORY.length - 1 && S.total >= STORY[S.chapter + 1][0]) {
       S.chapter++;
       const isEnd = S.chapter === STORY.length - 1;
-      modal(isEnd ? '大団円' : `第${S.chapter}章`, STORY[S.chapter][1]);
-      beep(880, 0.2, 'triangle', 0.06);
+      modal(isEnd ? '🎉 大団円' : `第${S.chapter}章`, STORY[S.chapter][1]);
+      chime(isEnd ? [660, 880, 1100, 1320, 1760] : [660, 990], 0.1);
+      confetti(isEnd);
     }
   }
-  function rankOf() {
-    let r = RANKS[0];
-    for (const x of RANKS) if (S.total >= x[0]) r = x;
+  function rankIndex() {
+    let r = 0;
+    RANKS.forEach((x, k) => { if (S.total >= x[0]) r = k; });
     return r;
+  }
+  const rankOf = () => RANKS[rankIndex()];
+
+  /* =====================================================
+   * 実績（達成すると自動で解除、ボーナスがもらえる）
+   * ===================================================== */
+  const openCount = () => S.shops.filter((s) => s.open).length;
+  const staffCount = () => S.shops.reduce((a, s) => a + s.staff, 0);
+  const ACH = [
+    { id: 'tap1',    ic: '👆', n: 'はじめの一歩',   d: '店を初めてタップする',       ok: () => S.taps >= 1 },
+    { id: 'tap100',  ic: '🖐️', n: '働き者',         d: '作業を100回する',           ok: () => S.taps >= 100 },
+    { id: 'tap1000', ic: '💪', n: '屋台の鬼',       d: '作業を1,000回する',         ok: () => S.taps >= 1000 },
+    { id: 'combo',   ic: '🔥', n: '連打の達人',     d: '30コンボを出す',            ok: () => S.maxCombo >= 30 },
+    { id: 'open3',   ic: '🏪', n: '商店街デビュー', d: '3店を開店する',             ok: () => openCount() >= 3 },
+    { id: 'open6',   ic: '🏬', n: '街の人気者',     d: '6店を開店する',             ok: () => openCount() >= 6 },
+    { id: 'open11',  ic: '🌆', n: '街のオーナー',   d: '全店を開店する',            ok: () => openCount() >= SHOPS.length },
+    { id: 'lv10',    ic: '⬆️', n: '名店への道',     d: 'どれかの店をLv10にする',    ok: () => S.shops.some((s) => s.lv >= 10) },
+    { id: 'staff10', ic: '👥', n: '仲間たち',       d: '従業員が合計10人',          ok: () => staffCount() >= 10 },
+    { id: 'staff50', ic: '🧑‍🤝‍🧑', n: '大所帯',     d: '従業員が合計50人',          ok: () => staffCount() >= 50 },
+    { id: 'rich6',   ic: '💴', n: '百万長者',       d: '通算の売上が100万円',       ok: () => S.total >= 1e6 },
+    { id: 'rich9',   ic: '💰', n: '十億の男',       d: '通算の売上が10億円',        ok: () => S.total >= 1e9 },
+    { id: 'rich12',  ic: '🏦', n: '兆の世界',       d: '通算の売上が1兆円',         ok: () => S.total >= 1e12 },
+    { id: 'gold1',   ic: '🪙', n: '金のコイン発見', d: '金のコインを取る',          ok: () => S.goldCount >= 1 },
+    { id: 'gold10',  ic: '✨', n: 'コインハンター', d: '金のコインを10枚取る',      ok: () => S.goldCount >= 10 },
+    { id: 'stock',   ic: '📈', n: '株で一儲け',     d: '今期の株の実現益が1万円',   ok: () => S.stockPL >= 1e4 },
+    { id: 'div',     ic: '💹', n: '配当生活',       d: '配当を合計1,000円もらう',   ok: () => S.divTotal >= 1000 },
+    { id: 'deal3',   ic: '🕴️', n: '怪しい常連',     d: '運用を3回する',             ok: () => S.dealsSeen >= 3 },
+    { id: 'mini1',   ic: '🎰', n: 'ビギナーズラック', d: 'ミニゲームで勝つ',        ok: () => S.miniWins >= 1 },
+    { id: 'mini2',   ic: '🎯', n: '一攫千金',       d: 'ミニゲームで10万円以上の配当', ok: () => S.miniBest >= 1e5 },
+    { id: 'fame',    ic: '🔄', n: '再出発',         d: '事業再編をする',            ok: () => S.fame >= 1 },
+  ];
+  const achReward = () => Math.max(300, Math.floor(perSec() * 180 + S.total * 0.002));
+  function checkAch() {
+    ACH.forEach((a) => {
+      if (S.achv.includes(a.id) || !a.ok()) return;
+      S.achv.push(a.id);
+      const r = achReward();
+      S.money += r;
+      S.run += r;
+      S.total += r;
+      toast(a.ic, `実績解除：${a.n}`, `ボーナス +${fmt(r)}円`);
+      chime([784, 1047, 1319], 0.08);
+    });
+  }
+  function renderAchv() {
+    const html =
+      `<p class="iv-note">条件を満たすと自動で解除され、ボーナスがもらえます。（${S.achv.length} / ${ACH.length}）</p>` +
+      '<div class="achv-grid">' +
+      ACH.map((a) => {
+        const got = S.achv.includes(a.id);
+        return `<div class="ach ${got ? 'got' : ''}"><span class="ai">${got ? a.ic : '🔒'}</span><b>${a.n}</b><small>${a.d}</small></div>`;
+      }).join('') + '</div>';
+    setHtml($('#achBody'), html);
   }
 
   /* =====================================================
@@ -315,9 +540,7 @@
     }
     return { t: '全店開店！ おめでとう', s: '事業再編で名声を得て、さらに稼ごう', r: 1, done: true };
   }
-  function nextPlotIndex() {
-    return S.shops.findIndex((s) => !s.open);
-  }
+  const nextPlotIndex = () => S.shops.findIndex((s) => !s.open);
 
   /* =====================================================
    * 地図（3列×4行の区画）
@@ -330,17 +553,18 @@
     p.className = 'plot closed';
     p.style.setProperty('--c', d.c);
     p.innerHTML =
-      '<div class="roof"></div>' +
+      '<div class="bld"><div class="roof"></div></div>' +
       '<div class="ic"></div>' +
       '<div class="info"><span class="nm"></span><span class="sub"></span><span class="crew"></span><span class="price"></span></div>' +
+      '<span class="lvb"></span>' +
       '<button class="gear" aria-label="管理">⚙</button>' +
       '<span class="crown">👑</span>' +
+      '<span class="hand">👆</span>' +
       '<div class="earn"><i></i></div>';
     map.appendChild(p);
 
-    const r = {
-      i,
-      el: p,
+    plots.push({
+      i, el: p,
       ic: p.querySelector('.ic'),
       nm: p.querySelector('.nm'),
       sub: p.querySelector('.sub'),
@@ -349,9 +573,9 @@
       crown: p.querySelector('.crown'),
       price: p.querySelector('.price'),
       gear: p.querySelector('.gear'),
-    };
-    plots.push(r);
-
+      lvb: p.querySelector('.lvb'),
+    });
+    const r = plots[i];
     p.addEventListener('click', (e) => {
       if (e.target.closest('.gear')) return;
       onBuild(i, e);
@@ -361,123 +585,137 @@
 
   const park = document.createElement('div');
   park.className = 'plot park';
-  park.innerHTML = '<div class="ic">🌳</div><div class="info"><span class="nm">公園</span></div>';
+  park.innerHTML = '<div class="ic">🌳</div><span class="butterfly">🦋</span><div class="info"><span class="nm">公園</span></div>';
   map.appendChild(park);
 
   /* =====================================================
-   * 演出
+   * 操作（タップ・コンボ）
    * ===================================================== */
-  function pt(e) {
-    return { x: (e && e.clientX) || innerWidth / 2, y: (e && e.clientY) || innerHeight / 2 };
-  }
-  function floatAt(x, y, txt, cls) {
-    const layer = $('#fx');
-    if (layer.childElementCount > 60) return;
-    const d = document.createElement('div');
-    d.className = 'fl ' + (cls || '');
-    d.textContent = txt;
-    d.style.left = x + 'px';
-    d.style.top = y + 'px';
-    layer.appendChild(d);
-    setTimeout(() => d.remove(), 900);
-  }
-  function centerOf(i) {
-    const r = plots[i].el.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height * 0.4 };
-  }
-  function flash(i, cls) {
-    const el = plots[i].el;
-    el.classList.remove('pop', 'lvup');
-    void el.offsetWidth;
-    el.classList.add(cls || 'pop');
-  }
-  function bumpMoney() {
-    const m = $('#moneyBox');
-    m.classList.remove('bump');
-    void m.offsetWidth;
-    m.classList.add('bump');
-  }
-  function coinFly(e) {
-    const layer = $('#fx');
-    if (layer.childElementCount > 60) return;
-    const from = pt(e);
-    const to = $('#moneyBox').getBoundingClientRect();
-    const el = document.createElement('div');
-    el.className = 'coin-fly';
-    el.textContent = '🪙';
-    el.style.left = from.x + 'px';
-    el.style.top = from.y + 'px';
-    layer.appendChild(el);
-    const dx = to.left + to.width / 2 - from.x;
-    const dy = to.top + to.height / 2 - from.y;
-    el.animate(
-      [
-        { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
-        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.6)`, opacity: 0.9 },
-      ],
-      { duration: 550, easing: 'cubic-bezier(.5,0,.8,.4)' }
-    ).onfinish = () => el.remove();
-  }
+  let combo = 0;
+  let lastTap = 0;
+  const comboMult = () => 1 + Math.min(combo, COMBO_MAX) * 0.01;
 
-  /* =====================================================
-   * 操作
-   * ===================================================== */
   function onBuild(i, e) {
     const s = S.shops[i];
     if (!s.open) { openSheet(i); return; }
-    const amt = perTap(i);
+    const now = performance.now();
+    combo = (now - lastTap < COMBO_WINDOW) ? combo + 1 : 1;
+    lastTap = now;
+    if (combo > S.maxCombo) S.maxCombo = combo;
+    S.taps++;
+    const amt = perTap(i) * comboMult();
     gainShop(i, amt, 'tap');
     flash(i, 'pop');
+    ripple(i, e);
     coinSound();
     coinFly(e);
     const p = pt(e);
-    floatAt(p.x, p.y - 24, '+' + fmt(amt));
+    floatAt(p.x, p.y - 24, '+' + fmt(amt), combo >= 20 ? 'big' : '');
+    if (combo % 5 === 0) burst(p.x, p.y, ['✨', '🪙', '⭐'], 5, 60);
+    updateCombo();
     bumpMoney();
     chapterCheck();
     render();
   }
+  function updateCombo() {
+    const el = $('#combo');
+    if (combo < 5) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = `🔥 ${combo}コンボ  +${Math.min(combo, COMBO_MAX)}%`;
+    el.classList.toggle('hot', combo >= 20);
+  }
 
   /* =====================================================
-   * 管理シート・決算書
+   * 金のコイン（ときどき画面を横切る。タップでボーナス）
    * ===================================================== */
+  let goldAt = performance.now() + randRange(GOLD_GAP) * 1000;
+  let goldEl = null;
+  function spawnGold() {
+    if (goldEl) return;
+    const el = document.createElement('button');
+    el.className = 'gcoin';
+    el.setAttribute('aria-label', '金のコイン');
+    el.textContent = '¥';
+    $('#fx').appendChild(el);
+    goldEl = el;
+    const y0 = innerHeight * (0.2 + Math.random() * 0.35);
+    const W = innerWidth;
+    const fromLeft = Math.random() < 0.5;
+    const pts = [0, 0.25, 0.5, 0.75, 1].map((t, k) => {
+      const x = fromLeft ? -70 + t * (W + 140) : W + 10 - t * (W + 140);
+      return { transform: `translate(${x}px, ${y0 + (k % 2 ? -1 : 1) * 26}px)` };
+    });
+    const anim = el.animate(pts, { duration: 8500, easing: 'linear' });
+    anim.onfinish = () => { el.remove(); goldEl = null; };
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const bonus = Math.max(100, perSec() * 45, maxTapNow() * 25);
+      S.money += bonus; S.run += bonus; S.total += bonus;
+      S.goldCount++;
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      anim.onfinish = null;
+      el.remove();
+      goldEl = null;
+      floatAt(x, y, `💰 +${fmt(bonus)}円！`, 'big');
+      burst(x, y, ['🪙', '✨', '💛', '⭐'], 14, 110);
+      chime([988, 1319, 1760], 0.07);
+      bumpMoney();
+      render();
+    });
+  }
+  function maybeGold() {
+    if (!S.tut || modalOpen || panel || document.hidden || goldEl) return;
+    if (performance.now() < goldAt) return;
+    spawnGold();
+    goldAt = performance.now() + randRange(GOLD_GAP) * 1000;
+  }
+
+  /* =====================================================
+   * パネル（管理シート・決算書・資産運用・実績・ミニゲーム）
+   * 同時に開くのは1つだけ
+   * ===================================================== */
+  const PANEL_EL = { sheet: '#sheet', ledger: '#ledger', invest: '#invest', achv: '#achv', games: '#games' };
+  let panel = '';
   let sheetI = -1;
-  let ledgerOpen = false;
-  let ivOpen = false;
-  let gmOpen = false;
+
+  function showPanel(name) {
+    if (panel === name) return;
+    hidePanel(true);
+    panel = name;
+    $(PANEL_EL[name]).classList.add('show');
+    $('#scrim').classList.add('show');
+  }
+  function hidePanel(keepScrim) {
+    if (!panel) return;
+    const was = panel;
+    if (was === 'games') gmAbort();
+    $(PANEL_EL[was]).classList.remove('show');
+    panel = '';
+    if (was === 'sheet') sheetI = -1;
+    if (!keepScrim) $('#scrim').classList.remove('show');
+  }
+  $('#scrim').addEventListener('click', () => hidePanel());
+  ['#shClose', '#lgClose', '#ivClose', '#acClose', '#gmClose'].forEach((s) => $(s).addEventListener('click', () => hidePanel()));
 
   function openSheet(i) {
-    closeLedger(false);
-    closeInvest();
     sheetI = i;
-    $('#sheet').classList.add('show');
-    $('#scrim').classList.add('show');
+    showPanel('sheet');
+    $('#sheet').style.setProperty('--c', SHOPS[i].c);
     renderSheet();
   }
-  function closeSheet() {
-    sheetI = -1;
-    $('#sheet').classList.remove('show');
-    syncScrim();
-  }
-  function openLedger() {
-    closeSheet();
-    closeInvest();
-    ledgerOpen = true;
-    $('#ledger').classList.add('show');
-    $('#scrim').classList.add('show');
-    renderLedger();
-  }
-  function closeLedger(sync) {
-    ledgerOpen = false;
-    $('#ledger').classList.remove('show');
-    if (sync !== false) syncScrim();
-  }
-  function syncScrim() {
-    $('#scrim').classList.toggle('show', ledgerOpen || sheetI >= 0 || ivOpen || gmOpen);
-  }
-  $('#shClose').addEventListener('click', closeSheet);
-  $('#lgClose').addEventListener('click', () => closeLedger());
-  $('#scrim').addEventListener('click', () => { closeSheet(); closeLedger(); closeInvest(); closeGames(); });
+  function openLedger() { showPanel('ledger'); renderLedger(); }
+  function openAchv() { showPanel('achv'); renderAchv(); }
   $('#btnLedger').addEventListener('click', openLedger);
+  $('#btnAchv').addEventListener('click', openAchv);
+
+  $('#shMode').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    buyMode = b.dataset.n;
+    $('#shMode').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    renderSheet();
+  });
 
   $('#shOpen').addEventListener('click', () => {
     const i = sheetI;
@@ -487,37 +725,42 @@
       spend(i, d.cost);
       S.shops[i].open = true;
       flash(i, 'lvup');
-      beep(660, 0.15, 'triangle', 0.06);
+      chime([523, 659, 880], 0.08);
       const c = centerOf(i);
       floatAt(c.x, c.y, '✨ 開店！', 'gold');
+      burst(c.x, c.y, ['🎉', '✨', '⭐', '🌸'], 12, 100);
       render();
     }
   });
   $('#shUp').addEventListener('click', () => {
     const i = sheetI;
     if (i < 0 || !S.shops[i].open) return;
-    const c = lvCost(i);
-    if (S.money >= c) {
-      spend(i, c);
-      S.shops[i].lv++;
+    const q = calcLv(i);
+    if (S.money >= q.cost) {
+      spend(i, q.cost);
+      S.shops[i].lv += q.n;
       flash(i, 'lvup');
       beep(990, 0.12, 'triangle', 0.05);
       const p = centerOf(i);
       floatAt(p.x, p.y, `Lv${S.shops[i].lv}`, 'gold');
+      burst(p.x, p.y, ['⬆️', '✨'], 6, 70);
       render();
     }
   });
   $('#shHire').addEventListener('click', () => {
     const i = sheetI;
     if (i < 0 || !S.shops[i].open) return;
-    const c = hireCost(i);
-    if (S.shops[i].lv >= HIRE_LV && S.shops[i].staff < MAX_STAFF && S.money >= c) {
-      spend(i, c);
-      S.shops[i].staff++;
+    const s = S.shops[i];
+    if (s.lv < HIRE_LV || s.staff >= MAX_STAFF) return;
+    const q = calcHire(i);
+    if (S.money >= q.cost) {
+      spend(i, q.cost);
+      s.staff += q.n;
       flash(i, 'pop');
       beep(1100, 0.12, 'triangle', 0.05);
       const p = centerOf(i);
-      floatAt(p.x, p.y, '👤 +1', 'gold');
+      floatAt(p.x, p.y, `👤 +${q.n}`, 'gold');
+      burst(p.x, p.y, ['🧑', '✨'], 6, 70);
       render();
     }
   });
@@ -526,6 +769,7 @@
     if (sheetI < 0) return;
     const i = sheetI, s = S.shops[i], d = SHOPS[i];
     $('#shIco').textContent = d.i;
+    $('#shIco').style.background = `linear-gradient(160deg, #fff, ${d.c})`;
     $('#shTitle').textContent = d.n;
     const op = $('#shOpen'), up = $('#shUp'), hire = $('#shHire');
     const info = $('#shInfo'), note = $('#shNote'), sub = $('#shSub');
@@ -533,16 +777,18 @@
     if (!s.open) {
       op.classList.remove('done');
       sub.textContent = '未開店';
-      info.innerHTML = '<p class="sub-info">この区画はまだ開店していません。</p>';
+      setHtml(info, '<p class="sub-info">この区画はまだ開店していません。</p>');
       op.hidden = false;
       op.textContent = `開店する（${fmt(d.cost)}円）`;
       op.disabled = S.money < d.cost;
       up.hidden = true;
       hire.hidden = true;
+      $('#shModeRow').hidden = true;
       note.textContent = '貯まったお金で、好きな順番に開店できます。';
       return;
     }
 
+    $('#shModeRow').hidden = false;
     sub.textContent = `Lv${s.lv} ・ 営業中`;
     op.hidden = false;
     op.textContent = '✓ 開店済み';
@@ -550,19 +796,20 @@
     op.classList.add('done');
     up.hidden = false;
     hire.hidden = false;
-    info.innerHTML =
+    const top = Math.max(1, ...S.shops.map(shopSales));
+    setHtml(info,
       `<div class="stats">` +
       `<div class="stat"><small>レベル</small><b>${s.lv}</b></div>` +
       `<div class="stat"><small>従業員</small><b>${s.staff}/${MAX_STAFF}</b></div>` +
       `<div class="stat"><small>毎秒</small><b>+${fmt(shopPerSec(i))}</b></div>` +
       `</div>` +
       `<p class="sub-info">作業1回 <b>+${fmt(perTap(i))}円</b>　｜　今期の売上 <b>${fmt(shopSales(s))}円</b></p>` +
-      `<div class="share"><i style="width:${(shopSales(s) / Math.max(1, ...S.shops.map(shopSales)) * 100).toFixed(1)}%"></i></div>` +
-      `<p class="share-note">店の中で一番の売上を100%としたときの割合</p>`;
+      `<div class="share"><i style="width:${(shopSales(s) / top * 100).toFixed(1)}%"></i></div>` +
+      `<p class="share-note">店の中で一番の売上を100%としたときの割合</p>`);
 
-    up.textContent = `拡張 Lv${s.lv} → ${s.lv + 1}（${fmt(lvCost(i))}円）`;
-    up.classList.add('up');
-    up.disabled = S.money < lvCost(i);
+    const ql = calcLv(i);
+    up.textContent = `拡張 Lv${s.lv} → ${s.lv + ql.n}（${fmt(ql.cost)}円）`;
+    up.disabled = S.money < ql.cost;
 
     if (s.lv < HIRE_LV) {
       hire.disabled = true;
@@ -573,8 +820,9 @@
       hire.textContent = '従業員は満員です';
       note.textContent = '';
     } else {
-      hire.disabled = S.money < hireCost(i);
-      hire.textContent = `従業員を雇う（${fmt(hireCost(i))}円）`;
+      const qh = calcHire(i);
+      hire.disabled = S.money < qh.cost;
+      hire.textContent = `従業員を雇う +${qh.n}人（${fmt(qh.cost)}円）`;
       note.textContent = `1人雇うと毎秒 +${fmt(perStaff(i))}円 増えます（作業の収入は変わりません）。`;
     }
   }
@@ -593,13 +841,11 @@
       spent += s.spend;
       if (sl > bestV) { bestV = sl; best = i; }
       const diff = sl - s.spend;
-      const cls = diff >= 0 ? 'pos' : 'neg';
-      const sign = diff >= 0 ? '+' : '−';
       return `<tr>` +
         `<td class="name">${d.i} ${d.s}<span class="sub2">Lv${s.lv} ・ 👤${s.staff}</span></td>` +
         `<td>${fmt(sl)}円<span class="bar"><i style="width:${(sl / maxS * 100).toFixed(1)}%"></i></span><span class="sub2">作業 ${fmt(s.tap)} ／ 自動 ${fmt(s.auto)}</span></td>` +
         `<td>${fmt(s.spend)}円</td>` +
-        `<td class="${cls}">${sign}${fmt(Math.abs(diff))}円</td>` +
+        `<td class="${diff >= 0 ? 'pos' : 'neg'}">${signed(diff)}円</td>` +
         `</tr>`;
     }).join('');
 
@@ -609,9 +855,11 @@
           `<li><h4>第${k + 1}期</h4>売上 ${fmt(h.sales)}円 ／ 投資 ${fmt(h.spend)}円 ／ 名声 +${h.fame}</li>`
         ).reverse().join('') + '</ul>'
       : '';
+    const stockVal = S.stocks.reduce((a, st) => a + st.n * st.price, 0);
+    const dealVal = S.inv.reduce((a, d) => a + d.amt, 0);
 
     $('#lgSub').textContent = `第${S.hist.length + 1}期 ・ 名声 ★${S.fame}`;
-    $('#lgBody').innerHTML =
+    setHtml($('#lgBody'),
       `<div class="sumgrid">` +
       `<div class="sumcard"><small>今期の売上</small><b>${fmt(sales)}円</b></div>` +
       `<div class="sumcard"><small>今期の投資</small><b>${fmt(spent)}円</b></div>` +
@@ -623,14 +871,14 @@
       `<thead><tr><th>店</th><th>売上</th><th>投資</th><th>差引</th></tr></thead>` +
       `<tbody>${rows}</tbody>` +
       `<tfoot><tr><td>合計</td><td>${fmt(sales)}円</td><td>${fmt(spent)}円</td>` +
-      `<td class="${total >= 0 ? 'pos' : 'neg'}">${total >= 0 ? '+' : '−'}${fmt(Math.abs(total))}円</td></tr></tfoot>` +
+      `<td class="${total >= 0 ? 'pos' : 'neg'}">${signed(total)}円</td></tr></tfoot>` +
       `</table></div>` +
       `<p class="lg-note">売上は作業と従業員の収入の合計、投資は開店・拡張・雇用の費用です。</p>` +
-      `<p class="lg-note">怪しい男の投資損益（今期）：<b class="${S.invPL >= 0 ? 'pos' : 'neg'}">${S.invPL >= 0 ? '+' : '−'}${fmt(Math.abs(S.invPL))}円</b>　運用中 ${S.inv.length}件</p>` +
-      `<p class="lg-note">総資産（所持金＋株＋運用中の額）：<b>${fmt(Math.round(S.money + S.stocks.reduce((a, st) => a + st.n * st.price, 0) + S.inv.reduce((a, d) => a + d.amt, 0)))}円</b></p>` +
-      `<p class="lg-note">ミニゲームの収支（今期）：<b class="${S.miniPL >= 0 ? 'pos' : 'neg'}">${S.miniPL >= 0 ? '+' : '−'}${fmt(Math.abs(Math.round(S.miniPL)))}円</b></p>` +
-      `<p class="lg-note">株の実現損益（今期）：<b class="${S.stockPL >= 0 ? 'pos' : 'neg'}">${S.stockPL >= 0 ? '+' : '−'}${fmt(Math.abs(Math.round(S.stockPL)))}円</b></p>` +
-      (hist ? `<h4 style="margin:14px 0 0;font-size:13px">過去の期</h4>${hist}` : '');
+      `<p class="lg-note">怪しい男の投資損益（今期）：<b class="${S.invPL >= 0 ? 'pos' : 'neg'}">${signed(S.invPL, true)}円</b>　運用中 ${S.inv.length}件</p>` +
+      `<p class="lg-note">総資産（所持金＋株＋運用中の額）：<b>${fmt(Math.round(S.money + stockVal + dealVal))}円</b></p>` +
+      `<p class="lg-note">ミニゲームの収支（今期）：<b class="${S.miniPL >= 0 ? 'pos' : 'neg'}">${signed(S.miniPL, true)}円</b></p>` +
+      `<p class="lg-note">株の実現損益（今期）：<b class="${S.stockPL >= 0 ? 'pos' : 'neg'}">${signed(S.stockPL, true)}円</b>　配当の累計：<b class="pos">+${fmt(S.divTotal)}円</b></p>` +
+      (hist ? `<h4 style="margin:14px 0 0;font-size:13px">過去の期</h4>${hist}` : ''));
   }
 
   /* =====================================================
@@ -644,12 +892,17 @@
     const hist = S.hist.concat([{ sales, spend: spent, fame: g, pl: S.invPL }]).slice(-20);
     S = freshState({
       total: S.total, fame: S.fame + g, chapter: S.chapter, tut: true, snd: S.snd, hist,
-      inv: S.inv, offerAt: S.offerAt, dealsSeen: S.dealsSeen, stocks: S.stocks, miniBest: S.miniBest,
+      inv: S.inv, offerAt: S.offerAt, dealsSeen: S.dealsSeen, stocks: S.stocks, stockT: S.stockT,
+      divTotal: S.divTotal, miniBest: S.miniBest, miniWins: S.miniWins,
+      taps: S.taps, maxCombo: S.maxCombo, goldCount: S.goldCount, achv: S.achv,
     });
-    closeSheet();
-    closeLedger();
+    hidePanel();
+    combo = 0;
+    updateCombo();
     save();
     render();
+    confetti(true);
+    chime([523, 659, 784, 1047], 0.1);
   }
   $('#btnPre').addEventListener('click', () => {
     const g = prestigeGain();
@@ -660,6 +913,7 @@
     modal('事業再編',
       `今の店をすべてリセットして、名声 <b>+${g}</b> を得ます。<br>` +
       `名声1につき、全収入が+${Math.round(FAME_BONUS * 100)}%になります。<br>` +
+      `株や運用中の投資は引き継がれます。<br>` +
       `今期の決算は「過去の期」として残ります。よろしいですか？`,
       { ok: '再編する', cancel: 'やめる', cb: (ok) => { if (ok) doPrestige(); } });
   });
@@ -669,7 +923,6 @@
     TUT.forEach((t, k) => modal(`遊び方 ${k + 1}/${TUT.length}：${t[0]}`, t[1],
       { ok: k < TUT.length - 1 ? '次へ' : 'はじめる' }));
   }
-
   $('#btnSound').addEventListener('click', () => {
     S.snd = !S.snd;
     save();
@@ -680,27 +933,10 @@
    * 怪しい男と資産運用（ハイリスク・ハイリターン）
    * 結果は運用の開始時に決まるが、終わるまで表示されない
    * ===================================================== */
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  // 略表示：万までの概数（例 1億2345万）。詳細はタップで全桁表示
-  function fmtShort(n) {
-    n = Math.floor(n);
-    if (n < 1e4) return nf(n);
-    let r = n;
-    const kei = Math.floor(r / 1e16); r -= kei * 1e16;
-    const cho = Math.floor(r / 1e12); r -= cho * 1e12;
-    const oku = Math.floor(r / 1e8);  r -= oku * 1e8;
-    const man = Math.floor(r / 1e4);
-    const seg = (v, u) => (v > 0 ? nf(v) + u : '');
-    return seg(kei, '京') + seg(cho, '兆') + seg(oku, '億') + seg(man, '万');
-  }
-  function makeStocks() {
-    return STOCK_DEFS.map((d, k) => ({ id: k, price: d.base, hist: [d.base], n: 0, avg: 0 }));
-  }
   let pendingDeal = null;
 
   function scheduleOffer() {
-    const sec = OFFER_GAP[0] + Math.random() * (OFFER_GAP[1] - OFFER_GAP[0]);
-    S.offerAt = Date.now() + sec * 1000;
+    S.offerAt = Date.now() + randRange(OFFER_GAP) * 1000;
   }
   function drawOutcome(tier) {
     const r = Math.random();
@@ -742,6 +978,7 @@
     pendingDeal = null;
   }
   $('#dNo').addEventListener('click', () => { closeOffer(); scheduleOffer(); });
+
   // 投資を実行する（怪しい男の話からでも、資産運用の一覧からでも同じ処理）
   function invest(p, pct) {
     const amt = Math.floor(S.money * pct);
@@ -764,33 +1001,55 @@
     });
   });
 
-  // 資産運用の一覧（いつでも開ける）
-  let ivBuilt = false;
   /* ---------- 株式市場 ---------- */
   let newsLog = [];
   let stocksBuilt = false;
+  let ivBuilt = false;
   let stockAcc = 0;
+  let stkRange = 's';     // 's' 短期 / 'l' 長期
+  let divPending = 0;
 
   function gauss() {
     const u = 1 - Math.random(), v = Math.random();
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   }
-  // 1秒ぶんの値動き（ときどき大きなニュースで急騰・急落する）
+  // 配当：DIV_EVERY 秒ごとに、持ち株の評価額の一部がもらえる
+  function payDividends() {
+    let tot = 0;
+    S.stocks.forEach((st, k) => {
+      const r = STOCK_DEFS[k].div;
+      if (r > 0 && st.n > 0) tot += st.n * st.price * r;
+    });
+    if (tot >= 1) {
+      S.money += tot;
+      S.divTotal += tot;
+      divPending += tot;
+    }
+  }
+  // 1秒ぶんの値動き。「成長する基準価格」に引き戻されるので、長期的には上がる。
+  // ときどき大きなニュースで急騰・急落する（好材料のほうがやや多い）
   function tickStocks(withNews) {
+    S.stockT++;
     S.stocks.forEach((st, k) => {
       const d = STOCK_DEFS[k];
-      const pull = -0.01 * Math.log(st.price / d.base);      // 基準価格へ少しずつ戻る
-      let ret = d.vol * gauss() + pull;
-      if (withNews !== false && Math.random() < 0.01) {
-        const jump = (Math.random() < 0.5 ? -1 : 1) * (0.15 + Math.random() * 0.2);
+      const anchor = d.base * Math.exp(d.g * S.stockT);
+      let ret = d.vol * gauss() + d.g - PULL * Math.log(st.price / anchor);
+      if (withNews !== false && Math.random() < NEWS_CHANCE) {
+        const up = Math.random() < NEWS_UP;
+        const jump = (up ? 1 : -1) * (0.12 + Math.random() * 0.2);
         ret += jump;
-        newsLog.unshift(`📰 ${d.name}が${jump > 0 ? '急騰' : '急落'}（${jump > 0 ? '+' : ''}${Math.round(jump * 100)}%）`);
+        newsLog.unshift(`📰 ${d.name}が${up ? '急騰' : '急落'}（${up ? '+' : '−'}${Math.round(Math.abs(jump) * 100)}%）`);
         newsLog = newsLog.slice(0, 5);
       }
       st.price = Math.max(10, st.price * Math.exp(ret));
       st.hist.push(st.price);
       if (st.hist.length > HIST_LEN) st.hist.shift();
+      if (S.stockT % LONG_EVERY === 0) {
+        st.lh.push(st.price);
+        if (st.lh.length > LONG_LEN) st.lh.shift();
+      }
     });
+    if (S.stockT % DIV_EVERY === 0) payDividends();
   }
   function buyStock(k, pct) {
     const st = S.stocks[k];
@@ -822,14 +1081,15 @@
   function buildStocks() {
     stocksBuilt = true;
     $('#ivStocks').innerHTML =
-      '<h4 class="sec">株式市場 <small>値動きが大きい銘柄もあります</small></h4>' +
+      '<div class="sec-row"><h4 class="sec">株式市場 <small>値動きは荒くても、長い目で見ると右肩上がり</small></h4>' +
+      '<div class="seg mini" id="stRange"><button data-r="s" class="on">短期</button><button data-r="l">長期</button></div></div>' +
       '<div id="stSum"></div><div class="alloc" id="stAlloc"></div>' +
       '<div class="news" id="stNews"></div>' +
       STOCK_DEFS.map((d, k) =>
         `<div class="stk" data-k="${k}">` +
-        `<div class="stk-h"><div><b>${d.name}</b><small>${d.sector}</small></div>` +
+        `<div class="stk-h"><div><b>${d.name}</b><small>${d.sector}${d.div > 0 ? ` ・ 配当 ${(d.div * 100).toFixed(2)}%/${DIV_EVERY}秒` : ' ・ 無配'}</small><br><span class="lst"></span></div>` +
         `<div class="stk-px"><b class="px"></b><span class="chg"></span></div></div>` +
-        `<svg class="spark" viewBox="0 0 100 36" preserveAspectRatio="none"><polyline points=""/></svg>` +
+        `<svg class="spark" viewBox="0 0 100 36" preserveAspectRatio="none"><polygon points=""/><polyline points=""/></svg>` +
         `<div class="own"></div>` +
         `<div class="amt-row4">` +
         `<button class="btn ghost sb" data-a="buy" data-p="0.1"></button>` +
@@ -847,53 +1107,58 @@
         });
       });
     });
+    $('#stRange').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      stkRange = b.dataset.r;
+      $('#stRange').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+      renderStocks();
+    });
   }
   const STOCK_COLORS = ['#e8b25a', '#8fd08f', '#7fb6ec', '#e89ab8', '#b9a7ea'];
   function renderStocks() {
     if (!stocksBuilt) return;
-    // ポートフォリオ全体
     let mv = 0, cost = 0;
     S.stocks.forEach((st) => { mv += st.n * st.price; cost += st.n * st.avg; });
     const upl = mv - cost;
-    const sumHtml =
+    setHtml($('#stSum'),
       `<div class="pf"><div><small>株の評価額</small><b>${fmt(Math.round(mv))}円</b></div>` +
-      `<div><small>含み損益</small><b class="${upl >= 0 ? 'pos' : 'neg'}">${upl >= 0 ? '+' : '−'}${fmt(Math.round(Math.abs(upl)))}円</b></div>` +
-      `<div><small>今期の実現損益</small><b class="${S.stockPL >= 0 ? 'pos' : 'neg'}">${S.stockPL >= 0 ? '+' : '−'}${fmt(Math.round(Math.abs(S.stockPL)))}円</b></div></div>`;
-    const sumEl = $('#stSum');
-    if (sumEl.dataset.h !== sumHtml) { sumEl.innerHTML = sumHtml; sumEl.dataset.h = sumHtml; }
+      `<div><small>含み損益</small><b class="${upl >= 0 ? 'pos' : 'neg'}">${signed(upl, true)}円</b></div>` +
+      `<div><small>配当の累計</small><b class="pos">+${fmt(S.divTotal)}円</b></div></div>`);
     const allocHtml = mv > 0
       ? S.stocks.map((st, k) => st.n > 0
           ? `<i title="${STOCK_DEFS[k].name}" style="width:${(st.n * st.price / mv * 100).toFixed(1)}%;background:${STOCK_COLORS[k]}"></i>`
           : '').join('')
-      : '';
-    const allocEl = $('#stAlloc');
-    const allocKey = allocHtml || 'empty';
-    if (allocEl.dataset.h !== allocKey) {
-      allocEl.innerHTML = allocHtml || '<span class="mute">まだ株を持っていません</span>';
-      allocEl.dataset.h = allocKey;
-    }
+      : '<span class="mute">まだ株を持っていません</span>';
+    setHtml($('#stAlloc'), allocHtml);
 
     S.stocks.forEach((st, k) => {
       const card = document.querySelector(`#ivStocks .stk[data-k="${k}"]`);
       if (!card) return;
-      const first = st.hist[0] || st.price;
+      const d = STOCK_DEFS[k];
+      const arr = (stkRange === 'l' && st.lh.length >= 2) ? st.lh.concat([st.price]) : st.hist;
+      const first = arr[0] || st.price;
       const chg = (st.price - first) / first * 100;
       const up = chg >= 0;
       card.querySelector('.px').textContent = fmt(Math.round(st.price)) + '円';
       const c = card.querySelector('.chg');
-      c.textContent = (up ? '+' : '') + chg.toFixed(1) + '%';
+      c.textContent = (up ? '+' : '−') + Math.abs(chg).toFixed(1) + '%';
       c.className = 'chg ' + (up ? 'pos' : 'neg');
+      const life = (st.price / d.base - 1) * 100;
+      const ls = card.querySelector('.lst');
+      ls.textContent = `上場来 ${life >= 0 ? '+' : '−'}${Math.abs(life).toFixed(0)}%`;
+      ls.className = 'lst' + (life >= 0 ? '' : ' dn');
       const svg = card.querySelector('.spark');
       svg.classList.toggle('up', up);
       svg.classList.toggle('down', !up);
-      const h = st.hist;
-      const mn = Math.min(...h), mx = Math.max(...h), span = (mx - mn) || 1;
-      const pts = h.map((v, j) => {
-        const x = h.length > 1 ? (j / (h.length - 1)) * 100 : 50;
+      const mn = Math.min(...arr), mx = Math.max(...arr), span = (mx - mn) || 1;
+      const pts = arr.map((v, j) => {
+        const x = arr.length > 1 ? (j / (arr.length - 1)) * 100 : 50;
         const y = 33 - ((v - mn) / span) * 30;
         return x.toFixed(1) + ',' + y.toFixed(1);
-      }).join(' ');
-      card.querySelector('polyline').setAttribute('points', pts);
+      });
+      card.querySelector('polyline').setAttribute('points', pts.join(' '));
+      card.querySelector('polygon').setAttribute('points', '0,36 ' + pts.join(' ') + ' 100,36');
 
       const own = card.querySelector('.own');
       if (st.n > 0) {
@@ -902,53 +1167,42 @@
         const pct = st.avg > 0 ? (st.price - st.avg) / st.avg * 100 : 0;
         const cls = pl >= 0 ? 'pos' : 'neg';
         const sign = pl >= 0 ? '+' : '−';
-        const x = Math.min(50, Math.abs(pct) / 2);   // 損益バーは±50%で振り切れる
+        const x = Math.min(50, Math.abs(pct) / 2);   // 損益バーは±100%で振り切れる
         const bar = pl >= 0
           ? `left:50%;width:${x.toFixed(1)}%`
           : `left:${(50 - x).toFixed(1)}%;width:${x.toFixed(1)}%`;
-        own.innerHTML =
+        setHtml(own,
           `<div class="hold">` +
           `<div><small>保有</small><b>${fmt(st.n)}株</b></div>` +
           `<div><small>平均取得</small><b>${fmt(Math.round(st.avg))}円</b></div>` +
           `<div><small>評価額</small><b>${fmt(Math.round(val))}円</b></div>` +
           `</div>` +
           `<div class="plline"><span class="${cls}">含み損益 ${sign}${fmt(Math.round(Math.abs(pl)))}円（${sign}${Math.abs(pct).toFixed(1)}%）</span></div>` +
-          `<div class="plbar"><i class="${cls === 'pos' ? 'gain' : 'loss'}" style="${bar}"></i></div>`;
+          `<div class="plbar"><i class="${cls === 'pos' ? 'gain' : 'loss'}" style="${bar}"></i></div>`);
       } else {
-        own.innerHTML = '<span class="mute">保有なし。下のボタンで買えます</span>';
+        setHtml(own, '<span class="mute">保有なし。下のボタンで買えます</span>');
       }
 
       const bb = card.querySelectorAll('.sb');
       [0.1, 0.5].forEach((p, j) => {
         const n = Math.floor(S.money * p / st.price);
-        bb[j].textContent = `買 ${p * 100}%（${n}株）`;
+        bb[j].textContent = `買 ${p * 100}%（${fmt(n)}株）`;
         bb[j].disabled = n < 1;
       });
       const sellHalf = Math.floor(st.n * 0.5);
-      bb[2].textContent = `売 半分（${sellHalf}株）`;
+      bb[2].textContent = `売 半分（${fmt(sellHalf)}株）`;
       bb[2].disabled = sellHalf < 1;
-      bb[3].textContent = `全売却（${st.n}株）`;
+      bb[3].textContent = `全売却（${fmt(st.n)}株）`;
       bb[3].disabled = st.n < 1;
     });
-    const nw = $('#stNews');
-    const html = newsLog.length ? newsLog.map((t) => `<div>${t}</div>`).join('') : '<div class="mute">ニュースはまだありません</div>';
-    if (nw && nw.dataset.h !== html) { nw.innerHTML = html; nw.dataset.h = html; }
+    setHtml($('#stNews'), newsLog.length ? newsLog.map((t) => `<div>${t}</div>`).join('') : '<div class="mute">ニュースはまだありません</div>');
   }
 
   function openInvest() {
-    closeSheet();
-    closeLedger(false);
-    ivOpen = true;
-    $('#invest').classList.add('show');
-    $('#scrim').classList.add('show');
+    showPanel('invest');
     if (!ivBuilt) buildInvest();
     if (!stocksBuilt) buildStocks();
     renderInvest();
-  }
-  function closeInvest() {
-    ivOpen = false;
-    $('#invest').classList.remove('show');
-    syncScrim();
   }
   function buildInvest() {
     ivBuilt = true;
@@ -968,14 +1222,11 @@
           `</div></div>`;
       }).join('');
     document.querySelectorAll('.iv-amt').forEach((b) => {
-      b.addEventListener('click', () => {
-        const pc = +b.dataset.p;
-        invest(DEAL_PITCH[+b.dataset.k], pc);
-      });
+      b.addEventListener('click', () => invest(DEAL_PITCH[+b.dataset.k], +b.dataset.p));
     });
   }
   function renderInvest() {
-    if (!ivOpen) return;
+    if (panel !== 'invest') return;
     renderStocks();
     if (!ivBuilt) return;
     const full = S.inv.length >= MAX_DEALS;
@@ -991,7 +1242,13 @@
       : `いつでも運用できます（いま${S.inv.length}件 / 最大${MAX_DEALS}件）。結果は運用が終わるまでわかりません。`;
   }
   $('#ivOpen').addEventListener('click', openInvest);
-  $('#ivClose').addEventListener('click', closeInvest);
+  $('#ivTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.tab');
+    if (!b) return;
+    $('#ivTabs').querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === b));
+    $('#ivStocks').hidden = b.dataset.t !== 'stocks';
+    $('#ivBody').hidden = b.dataset.t !== 'deals';
+  });
 
   function checkOffer() {
     if (pendingDeal || $('#deal').classList.contains('show')) return;
@@ -1016,15 +1273,14 @@
       modal(title,
         `<b>${d.name}</b>：${d.label}<br>` +
         `投資 ${fmt(d.amt)}円 → 戻り ${fmt(back)}円<br>` +
-        `差引 <b class="${diff >= 0 ? 'pos' : 'neg'}">${diff >= 0 ? '+' : '−'}${fmt(Math.abs(diff))}円</b>`);
-      beep(diff >= 0 ? 990 : 220, 0.25, 'triangle', 0.05);
+        `差引 <b class="${diff >= 0 ? 'pos' : 'neg'}">${signed(diff)}円</b>`);
+      if (diff >= 0) { chime([660, 990], 0.1); if (d.mult >= 2) confetti(false); } else beep(220, 0.25, 'triangle', 0.05);
     });
     save();
   }
 
   function renderInv() {
     $('#ivSub').textContent = S.inv.length ? `運用中 ${S.inv.length}件 ・ タップで一覧` : 'いつでも投資できます';
-    const list = $('#ivList');
     const html = S.inv.map((d) => {
       const total = DEAL_TIERS[d.tier].dur * 1000;
       const left = Math.max(0, d.endAt - Date.now());
@@ -1034,12 +1290,12 @@
         `<div class="dbar"><i style="width:${pct}%"></i></div>` +
         `<span class="da">${fmt(d.amt)}円</span></div>`;
     }).join('');
-    if (list.dataset.h !== html) { list.innerHTML = html; list.dataset.h = html; }
+    setHtml($('#ivList'), html);
   }
 
   /* =====================================================
    * ミニゲーム（暇つぶし・一攫千金）
-   * 賭け金は所持金の一部。当たりは大きいが、平均すると少し損をする設定
+   * 賭け金は所持金の一部。少し勝ちやすい設定（期待値はおよそ1.05倍）
    * ===================================================== */
   const GM_LIST = [
     { id: 'slot',    ic: '🎰', name: 'スロット',       desc: '3つの絵柄を揃えよう。7が3つで最大×100！', tag: '最大×100' },
@@ -1049,30 +1305,39 @@
   ];
   const BET_PCTS = [0.01, 0.05, 0.2];
   const SLOT_SYMS = ['7️⃣', '💎', '🔔', '🍋', '🍒'];
+  // 当たりやすさ：何かしら戻る確率は約35%（以前は約20%）。期待値は約1.05倍
   const SLOT_TABLE = [
     { p: 0.003, m: 100, name: '7が3つ！ 大当たり' },
-    { p: 0.006, m: 25,  name: '💎が3つ！' },
-    { p: 0.015, m: 10,  name: '🔔が3つ！' },
-    { p: 0.03,  m: 5,   name: '🍋が3つ！' },
-    { p: 0.05,  m: 3,   name: '🍒が3つ！' },
-    { p: 0.10,  m: 0.5, name: '🍒が2つ（半額）' },
+    { p: 0.007, m: 25,  name: '💎が3つ！' },
+    { p: 0.02,  m: 8,   name: '🔔が3つ！' },
+    { p: 0.04,  m: 4,   name: '🍋が3つ！' },
+    { p: 0.08,  m: 2,   name: '🍒が3つ！' },
+    { p: 0.20,  m: 0.5, name: '🍒が2つ（半額）' },
   ];
+  // 期待値は約1.03倍。9マスのうち3つ揃えばOK
   const SCR_TABLE = [
     { p: 0.004, m: 100, sym: '💎', name: '💎が3つ！ 大当たり' },
-    { p: 0.05,  m: 5,   sym: '🍀', name: '🍀が3つ揃った！' },
-    { p: 0.15,  m: 1.5, sym: '🪙', name: '🪙が3つ揃った' },
+    { p: 0.06,  m: 5,   sym: '🍀', name: '🍀が3つ揃った！' },
+    { p: 0.22,  m: 1.5, sym: '🪙', name: '🪙が3つ揃った' },
   ];
   const SCR_LOSE = ['🍎', '⭐', '🌙', '🔥', '🎲'];
+  // ドンピシャ停止：ゾーンを広げ、印の動きもゆっくりに
+  const TIM_SPEED = 1.1;
+  const TIM_ZONES = [[1, 30, 'ドンピシャ！ ×30'], [4, 4, 'ほぼ中央 ×4'], [12, 1.5, 'まずまず ×1.5']];
+  // ハイ＆ロー：次のカードは今のカード以外の12枚から等しく出る（同じ数字は出ない）
+  // 倍率は「1.02 ÷ 勝つ確率」。どの数字からでも1手の期待値が約1.02倍になる
+  const HL_EDGE = 1.02;
+  const cardLabel = (n) => ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }[n] || String(n));
 
   let gm = null;          // 進行中の1回ぶん
   let gmId = '';          // 開いているゲーム
   let gmSel = 0.05;       // 賭けの割合
   let gmRaf = 0;
+  const gmOpen = () => panel === 'games';
 
-  const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-  const pickSym = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const pickSym = pick;
   const betNow = () => Math.max(INVEST_MIN, Math.floor(S.money * gmSel));
-  function later(fn, ms) { return setTimeout(fn, ms); }
+  const later = (fn, ms) => setTimeout(fn, ms);
   function gmMsg(t) { const el = $('#gmMsg'); if (el) el.textContent = t; }
   function setPlay(label, disabled) {
     const b = $('#gmPlay');
@@ -1081,7 +1346,6 @@
   function showCtl(ids, on) {
     ids.forEach((id) => { const el = $('#' + id); if (el) el.hidden = !on; });
   }
-
   function refreshBet() {
     document.querySelectorAll('.bet-b').forEach((b) => b.classList.toggle('on', +b.dataset.p === gmSel));
     const v = $('#betV');
@@ -1114,10 +1378,9 @@
     const info = GM_LIST.find((g) => g.id === id);
     $('#gmTitle').textContent = `${info.ic} ${info.name}`;
     $('#gmBack').hidden = false;
-    const bet = betBarHtml();
     let area = '';
     if (id === 'slot') {
-      area = `<div class="reels"><span class="reel" id="rl0">${SLOT_SYMS[0]}</span><span class="reel" id="rl1">${SLOT_SYMS[0]}</span><span class="reel" id="rl2">${SLOT_SYMS[0]}</span></div>` +
+      area = `<div class="reels" id="reels"><span class="reel" id="rl0">${SLOT_SYMS[0]}</span><span class="reel" id="rl1">${SLOT_SYMS[0]}</span><span class="reel" id="rl2">${SLOT_SYMS[0]}</span></div>` +
         `<div class="paytable">${SLOT_TABLE.map((t) => `<div><span>${t.name}</span><b>×${t.m}</b></div>`).join('')}</div>`;
     } else if (id === 'scratch') {
       area = `<div class="scr" id="scrGrid" hidden>${Array.from({ length: 9 }, (_, i) =>
@@ -1125,7 +1388,7 @@
         `<button class="btn ghost row ctl" id="scrAll" data-act="scr-all" hidden>全部めくる</button>`;
     } else if (id === 'timing') {
       area = `<div class="tbar" id="tbar" hidden data-act="stop"><div class="tz good"></div><div class="tz great"></div><div class="tz perfect"></div><div class="tmark" id="tmark"></div></div>` +
-        `<div class="tlegend" id="tlegend"><span>まずまず ×1.2</span><span>ほぼ中央 ×4</span><span>ど真ん中 ×30</span></div>` +
+        `<div class="tlegend" id="tlegend"><span><i style="background:#fbe7a6"></i>まずまず ×1.5</span><span><i style="background:#f6b77a"></i>ほぼ中央 ×4</span><span><i style="background:#f08a2c"></i>ど真ん中 ×30</span></div>` +
         `<button class="btn ok row ctl" id="tStop" data-act="stop" hidden>止める！</button>`;
     } else if (id === 'high') {
       area = `<div class="hcard" id="hCard" hidden>?</div><div class="hinfo" id="hInfo" hidden></div>` +
@@ -1135,13 +1398,12 @@
         `<button class="btn ghost" data-act="cash">回収</button></div>`;
     }
     $('#gmBody').innerHTML =
-      bet +
+      betBarHtml() +
       `<div id="gmArea">${area}</div>` +
       `<p class="gm-msg" id="gmMsg">${info.desc}</p>` +
       `<button class="btn ok row" id="gmPlay" data-act="play">賭けて遊ぶ</button>`;
     refreshBet();
   }
-
   function betBarHtml() {
     return `<div class="bet-row"><span>賭け金</span>` +
       BET_PCTS.map((p) => `<button class="bet-b" data-act="bet" data-p="${p}">${Math.round(p * 100)}%</button>`).join('') +
@@ -1165,15 +1427,21 @@
     ret = Math.max(0, Math.floor(ret));
     S.money += ret;
     S.miniPL += ret - g.bet;
+    if (ret > g.bet) S.miniWins++;
     if (ret > S.miniBest) S.miniBest = ret;
     save();
     if (gm === g) {
       gmMsg(text + (ret > g.bet ? `　+${fmt(ret - g.bet)}円` : ret > 0 ? '　賭け金が戻りました' : ''));
       setPlay('もう一度遊ぶ', false);
       showCtl(['tStop', 'scrAll', 'hCtl', 'hCard', 'hInfo', 'tbar'], false);
+      refreshBet();
+    }
+    if (ret > g.bet) {
+      chime(ret >= g.bet * 5 ? [784, 1047, 1319, 1568] : [784, 1047], 0.08);
+      if (ret >= g.bet * 3) { burst(innerWidth / 2, innerHeight * 0.4, ['🪙', '✨', '⭐', '💛'], 12, 120); }
     }
     if (ret >= g.bet * 20) {
-      beep(1200, 0.3, 'triangle', 0.06);
+      confetti(true);
       modal('大当たり！', `${text}<br>払い戻し <b>${fmt(ret)}円</b>`);
     }
     render();
@@ -1197,9 +1465,7 @@
     }
     return -1;
   }
-  function slotIsWin(a) {
-    return (a[0] === a[1] && a[1] === a[2]) || a.filter((x) => x === '🍒').length === 2;
-  }
+  const slotIsWin = (a) => (a[0] === a[1] && a[1] === a[2]) || a.filter((x) => x === '🍒').length === 2;
   function slotReels(k) {
     if (k < 0) {
       let a;
@@ -1222,6 +1488,8 @@
     const k = slotDraw();
     const fin = slotReels(k);
     const stopped = [false, false, false];
+    $('#reels').classList.remove('win');
+    document.querySelectorAll('.reel').forEach((r) => r.classList.add('spin'));
     const iv = setInterval(() => {
       for (let i = 0; i < 3; i++) {
         const el = $('#rl' + i);
@@ -1232,11 +1500,14 @@
       later(() => {
         stopped[i] = true;
         const el = $('#rl' + i);
-        if (el) el.textContent = fin[i];
+        if (el) { el.textContent = fin[i]; el.classList.remove('spin'); }
+        beep(500 + i * 120, 0.07, 'square', 0.03);
       }, 900 + i * 350);
     }
     later(() => {
       clearInterval(iv);
+      const rs = $('#reels');
+      if (k >= 0 && rs && SLOT_TABLE[k].m >= 1) rs.classList.add('win');
       if (k < 0) settle(g, 0, 'ハズレ…');
       else settle(g, g.bet * SLOT_TABLE[k].m, SLOT_TABLE[k].name);
     }, 1900);
@@ -1307,6 +1578,7 @@
     const g = gm;
     if (!g || !g.running || g.id !== 'scratch') return;
     scrOpen(g, i);
+    beep(600 + g.opened * 40, 0.05, 'triangle', 0.03);
     if (g.opened >= 9) scrSettle(g);
     else gmMsg(`あと${9 - g.opened}マス`);
   }
@@ -1331,7 +1603,7 @@
     const loop = (now) => {
       if (g.stopped) return;
       const sec = (now - g.t0) / 1000;
-      const ph = (sec * 1.6) % 2;
+      const ph = (sec * TIM_SPEED) % 2;
       g.pos = (ph < 1 ? ph : 2 - ph) * 100;
       const mk = $('#tmark');
       if (mk) mk.style.left = g.pos.toFixed(1) + '%';
@@ -1347,26 +1619,24 @@
     gmRaf = 0;
     const d = Math.abs(g.pos - 50);
     let m = 0, text = 'はずれ…';
-    if (d <= 0.5) { m = 30; text = 'ドンピシャ！ ×30'; }
-    else if (d <= 3) { m = 4; text = 'ほぼ中央 ×4'; }
-    else if (d <= 8) { m = 1.2; text = 'まずまず ×1.2'; }
+    for (const z of TIM_ZONES) {
+      if (d <= z[0]) { m = z[1]; text = z[2]; break; }
+    }
     settle(g, g.bet * m, text);
   }
 
   // --- ハイ＆ロー ---
-  // 次の数字：当たり・はずれ・引き分けを確率で決める。端の数字では引き分けになる
-  function hlNext(higher, cur) {
-    const r = Math.random();
-    if (r >= 0.47 && r < 0.94) {
-      // はずれ
-      return higher ? (cur > 1 ? randInt(1, cur - 1) : cur) : (cur < 13 ? randInt(cur + 1, 13) : cur);
-    }
-    if (r < 0.47) {
-      // 当たり
-      return higher ? (cur < 13 ? randInt(cur + 1, 13) : cur) : (cur > 1 ? randInt(1, cur - 1) : cur);
-    }
-    return cur;
+  // 次のカードは、今のカード以外の12枚から等しい確率で出る
+  // 例：12のとき「高い」の勝ちは13の1枚（1/12 ≈ 8%）、「低い」の勝ちは1〜11の11枚（11/12 ≈ 92%）
+  function hlChance(cur) {
+    return { hi: (13 - cur) / 12, lo: (cur - 1) / 12 };
   }
+  function hlDraw(cur) {
+    const n = randInt(1, 12);
+    return n >= cur ? n + 1 : n;
+  }
+  const hlMult = (p) => HL_EDGE / p;
+
   function hiPlay() {
     const g = roundStart();
     if (!g) return;
@@ -1378,28 +1648,42 @@
     $('#hCtl').hidden = false;
     setPlay('進行中', true);
     hiRender(g);
-    gmMsg('次の数字は高い？ 低い？');
+    gmMsg('次の数字は高い？ 低い？（1=A … 13=K）');
   }
   function hiRender(g) {
-    $('#hCard').textContent = g.cur;
+    const c = $('#hCard');
+    c.textContent = cardLabel(g.cur);
+    c.classList.remove('flip');
+    void c.offsetWidth;
+    c.classList.add('flip');
+    const ch = hlChance(g.cur);
+    const hiB = document.querySelector('[data-act="hi"][data-h="1"]');
+    const loB = document.querySelector('[data-act="hi"][data-h="0"]');
+    const lab = (p) => `勝率${Math.round(p * 100)}% ・ ×${hlMult(p).toFixed(2)}`;
+    hiB.innerHTML = `高い ▲<small>${ch.hi > 0 ? lab(ch.hi) : '—'}</small>`;
+    loB.innerHTML = `低い ▼<small>${ch.lo > 0 ? lab(ch.lo) : '—'}</small>`;
+    hiB.disabled = ch.hi === 0;
+    loB.disabled = ch.lo === 0;
     $('#hInfo').textContent = `連勝 ${g.streak} ・ 回収できる額 ${fmt(Math.floor(g.pot))}円`;
   }
   function hiGuess(higher) {
     const g = gm;
     if (!g || !g.running || g.id !== 'high') return;
-    const next = hlNext(higher, g.cur);
-    if (next === g.cur) { settle(g, g.pot, '同じ数字で引き分け。賭け金は戻ります'); return; }
+    const ch = hlChance(g.cur);
+    const p = higher ? ch.hi : ch.lo;
+    if (p <= 0) return;
+    const next = hlDraw(g.cur);
     const win = higher ? next > g.cur : next < g.cur;
     g.cur = next;
     if (win) {
       g.streak++;
-      g.pot = g.pot * 1.9;
+      g.pot = g.pot * hlMult(p);
       hiRender(g);
       gmMsg(`的中！ 連勝 ${g.streak}。回収するか、続けるか`);
       beep(990, 0.1, 'triangle', 0.05);
     } else {
       hiRender(g);
-      settle(g, 0, `はずれ…（次の数字は${next}）`);
+      settle(g, 0, `はずれ…（次の数字は${cardLabel(next)}）`);
     }
   }
   function hiCash() {
@@ -1415,6 +1699,7 @@
     if (g && g.running) {
       if (g.id === 'timing') timStop();
       else if (g.id === 'high' && g.streak > 0) hiCash();
+      else if (g.id === 'high') settle(g, g.bet, 'やめたので賭け金が戻りました');
       else if (g.id === 'scratch') scrRevealAll();
     }
     if (gmRaf) cancelAnimationFrame(gmRaf);
@@ -1433,25 +1718,11 @@
     else if (a === 'hi') hiGuess(t.dataset.h === '1');
     else if (a === 'cash') hiCash();
   }
-
   function openGames() {
-    closeSheet();
-    closeLedger(false);
-    closeInvest();
-    gmOpen = true;
-    $('#games').classList.add('show');
-    $('#scrim').classList.add('show');
+    showPanel('games');
     gmMenu();
   }
-  function closeGames() {
-    if (!gmOpen) return;
-    gmAbort();
-    gmOpen = false;
-    $('#games').classList.remove('show');
-    syncScrim();
-  }
   $('#btnGames').addEventListener('click', openGames);
-  $('#gmClose').addEventListener('click', closeGames);
   $('#games').addEventListener('click', (e) => {
     const t = e.target.closest('[data-act]');
     if (t) gmAct(t);
@@ -1465,15 +1736,16 @@
     const fullEl = $('#moneyFull');
     fullEl.hidden = !moneyFull;
     if (moneyFull) fitFull(nf(Math.floor(shownMoney)));
-    const moneyEl = $('#money');
-    moneyEl.textContent = money;
+    $('#money').textContent = money;
     fitMoney(money);
     $('#rate').textContent = `毎秒 +${fmt(perSec())}円`;
     $('#btnSound').textContent = S.snd ? '🔊' : '🔇';
 
-    const rk = rankOf();
+    const ri = rankIndex();
+    const rk = RANKS[ri];
     $('#rankIcon').textContent = rk[1];
     $('#rankName').textContent = rk[2] + (S.fame ? `  ★${S.fame}` : '');
+    if (document.body.dataset.sky !== String(ri)) document.body.dataset.sky = String(ri);
 
     const g = goal();
     const ratio = Math.max(0, Math.min(1, g.r));
@@ -1485,10 +1757,12 @@
     const lastCh = STORY.length - 1;
     $('#chap').textContent = S.chapter === lastCh ? '大団円' : (S.chapter === 0 ? '序章' : `第${S.chapter}章`);
     $('#story').textContent = STORY[S.chapter][1];
+    $('#avatar').textContent = AVATARS[S.chapter] || '🧑‍🍳';
 
     const pg = prestigeGain();
     $('#btnPre').disabled = pg < 1;
     $('#preSub').textContent = pg < 1 ? `${fmt(PRESTIGE_AT)}円で解放` : `名声 +${pg}`;
+    $('#achvSub').textContent = `実績 ${S.achv.length}/${ACH.length}`;
 
     const nx = nextPlotIndex();
     const maxS = Math.max(1, ...S.shops.map(shopSales));
@@ -1500,24 +1774,27 @@
       r.el.classList.toggle('work', s.open && s.staff > 0);
       r.el.classList.toggle('next', !s.open && i === nx);
       r.el.classList.toggle('ready', !s.open && S.money >= d.cost);
+      r.el.classList.toggle('hint', i === 0 && S.taps < 3 && s.open);
       r.ic.textContent = s.open ? d.i : '🔒';
       r.nm.textContent = s.open ? d.s : '';
       const inc = shopPerSec(i);
-      r.sub.textContent = s.open ? (inc > 0 ? `Lv${s.lv} ・ 毎秒+${fmt(inc)}円` : `Lv${s.lv}`) : '';
+      r.sub.textContent = s.open ? (inc > 0 ? `毎秒+${fmt(inc)}円` : '') : '';
+      r.lvb.textContent = s.open ? `Lv${s.lv}` : '';
+      r.lvb.className = 'lvb' + (s.lv >= 50 ? ' t3' : s.lv >= 25 ? ' t2' : s.lv >= 10 ? ' t1' : '');
       r.crew.textContent = s.open && s.staff > 0
         ? '🧑'.repeat(Math.min(s.staff, 6)) + (s.staff > 6 ? `+${s.staff - 6}` : '')
         : '';
       r.price.textContent = s.open ? '' : fmt(d.cost) + '円';
       r.gear.hidden = !s.open;
-      const share = s.open ? shopSales(s) / maxS : 0;
-      r.earn.style.width = (share * 100).toFixed(1) + '%';
+      r.earn.style.width = ((s.open ? shopSales(s) / maxS : 0) * 100).toFixed(1) + '%';
       r.crown.hidden = i !== bestI || bestSales <= 0;
     });
 
     renderSheet();
     renderInv();
     renderInvest();
-    if (ledgerOpen) renderLedger();
+    if (panel === 'ledger') renderLedger();
+    if (panel === 'achv') renderAchv();
   }
 
   /* =====================================================
@@ -1533,7 +1810,6 @@
   });
   const pendingEarn = SHOPS.map(() => 0);
 
-  // 所持金の表示が全桁で収まるよう文字サイズを自動調整
   // 全桁表示は画面の幅に収まるまで文字を小さくする（折り返しはさせない）
   function fitFull(text) {
     const el = $('#moneyFull');
@@ -1546,35 +1822,36 @@
       el.style.fontSize = size + 'px';
     }
   }
-  // 文字サイズは桁数の段階でだけ切り替える（1桁ごとに変えると画面がぴょこぴょこ動くため）
-  let moneySize = '';
+  // 所持金の文字サイズ：枠に収まるまで縮める。桁数が変わったときと、はみ出したときだけ再計算
+  // （毎回変えると画面がぴょこぴょこ動くため）
+  let moneyLen = -1;
   function fitMoney(text) {
-    const len = text.length;
-    const size = len <= 10 ? '22px' : len <= 13 ? '18px' : '15px';
-    if (size === moneySize) return;
-    moneySize = size;
-    $('#money').style.fontSize = size;
+    const el = $('#money');
+    if (text.length === moneyLen && el.scrollWidth <= el.clientWidth + 1) return;
+    moneyLen = text.length;
+    let size = 22;
+    el.style.fontSize = size + 'px';
+    while (el.scrollWidth > el.clientWidth + 1 && size > 10) {
+      size--;
+      el.style.fontSize = size + 'px';
+    }
   }
 
-  // 従業員の稼ぎを店ごとにまとめて「+○○」と表示
+  // 従業員の稼ぎを店ごとにまとめて「+○○」と表示。配当もここで表示
   function flushEarn() {
+    if (panel) { pendingEarn.fill(0); divPending = 0; return; }
     pendingEarn.forEach((v, i) => {
       if (v <= 0 || !S.shops[i].open) return;
       const c = centerOf(i);
       floatAt(c.x, c.y - 26, '+' + fmt(v), 'small');
       pendingEarn[i] = 0;
     });
+    if (divPending >= 1) {
+      floatAt(innerWidth / 2, innerHeight * 0.3, `💹 配当 +${fmt(divPending)}円`, 'small');
+      divPending = 0;
+    }
   }
   let uiAcc = 0, saveAcc = 0, idleAcc = 0;
-
-  function idleCoin() {
-    const ids = [];
-    S.shops.forEach((s, i) => { if (s.open && s.staff > 0) ids.push(i); });
-    if (!ids.length) return;
-    const i = ids[Math.floor(Math.random() * ids.length)];
-    const c = centerOf(i);
-    floatAt(c.x, c.y - 10, '🪙', 'small');
-  }
 
   function frame(now) {
     const dt = Math.min((now - last) / 1000, 1);
@@ -1590,12 +1867,13 @@
     }
     stockAcc += dt;
     while (stockAcc >= 1) { stockAcc -= 1; tickStocks(true); }
+    if (combo > 0 && now - lastTap > COMBO_WINDOW) { combo = 0; updateCombo(); }
     shownMoney += (S.money - shownMoney) * Math.min(1, dt * 6);
     if (Math.abs(S.money - shownMoney) < 1 || S.money < shownMoney) shownMoney = S.money;
     uiAcc += dt;
     saveAcc += dt;
     idleAcc += dt;
-    if (uiAcc > 0.1) { uiAcc = 0; chapterCheck(); settleDeals(); checkOffer(); render(); }
+    if (uiAcc > 0.1) { uiAcc = 0; chapterCheck(); settleDeals(); checkAch(); checkOffer(); maybeGold(); render(); }
     if (saveAcc > 3) { saveAcc = 0; save(); }
     if (idleAcc > 1.2) { idleAcc = 0; flushEarn(); }
     requestAnimationFrame(frame);
@@ -1607,14 +1885,19 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
   const away = Math.min((Date.now() - (S.last || Date.now())) / 1000, AWAY_MAX);
-  for (let k = 0, n = Math.min(Math.floor(away), 600); k < n; k++) tickStocks(false);
+  const divBefore = S.divTotal;
+  for (let k = 0, n = Math.floor(away); k < n; k++) tickStocks(false);   // 留守中も株は動いていた
+  const divAway = S.divTotal - divBefore;
+  divPending = 0;
   if (S.tut && away > 60 && perSec() > 0) {
     const x = perSec() * away * AWAY_RATE;
     S.shops.forEach((s, i) => {
       if (s.open && s.staff > 0) gainShop(i, shopPerSec(i) * away * AWAY_RATE, 'auto');
     });
     modal('おかえりなさい',
-      `留守の間に <b>${fmt(x)}円</b> 稼ぎました。<br><small>離れている間は半分の効率で、最大4時間まで。</small>`);
+      `留守の間に <b>${fmt(x)}円</b> 稼ぎました。<br>` +
+      (divAway >= 1 ? `配当も <b>${fmt(divAway)}円</b> 受け取りました。<br>` : '') +
+      `<small>離れている間は半分の効率で、最大4時間まで。</small>`);
   }
   if (!S.tut) {
     showTutorial();
@@ -1624,6 +1907,7 @@
   if (!S.offerAt) scheduleOffer();
   chapterCheck();
   settleDeals();
+  checkAch();
   render();
   save();
   requestAnimationFrame(frame);
