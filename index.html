@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="屋台のコーヒー屋から始めて、店を増やし、従業員を雇い、大富豪を目指す会社経営ゲーム。">
+  <title>屋台から大富豪へ</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="hud">
+    <div class="rank">
+      <div class="rank-ico" id="rankIcon">🏪</div>
+      <div><small>ランク</small><b id="rankName">屋台主</b></div>
+    </div>
+    <div class="money" id="moneyBox">
+      <span class="coin">🪙</span>
+      <b id="money">0</b><small>円</small>
+    </div>
+    <div class="hud-r">
+      <div class="rate" id="rate"></div>
+      <button id="btnSound" class="snd" aria-label="効果音の切り替え">🔊</button>
+    </div>
+  </header>
+
+  <section class="goal">
+    <div class="goal-t"><b id="gT"></b><span id="gP"></span></div>
+    <div class="meter"><i id="gBar"></i></div>
+    <small id="gS"></small>
+  </section>
+
+  <main class="stage">
+    <div class="board" id="board"></div>
+  </main>
+
+  <div class="story" id="story"></div>
+
+  <footer class="dock">
+    <button id="btnHelp" class="btn sub">遊び方</button>
+    <button id="btnPre" class="btn">事業再編</button>
+  </footer>
+
+  <div class="scrim" id="scrim"></div>
+  <aside class="sheet" id="sheet" aria-live="polite">
+    <div class="grip"></div>
+    <div class="sh-head">
+      <h3 id="shTitle"></h3>
+      <button id="shClose" class="x" aria-label="閉じる">×</button>
+    </div>
+    <p class="info" id="shInfo"></p>
+    <button id="shOpen" class="btn ok" hidden></button>
+    <button id="shUp" class="btn" hidden></button>
+    <button id="shHire" class="btn ok" hidden></button>
+    <p class="note" id="shNote"></p>
+  </aside>
+
+  <div class="modal" id="modal">
+    <div class="card">
+      <h2 id="mTitle"></h2>
+      <div id="mBody"></div>
+      <button id="mOk" class="btn ok">OK</button>
+      <button id="mCancel" class="btn sub" hidden>やめる</button>
+    </div>
+  </div>
+
+  <div class="fx" id="fx"></div>
+  <script src="game.js"></script>
+</body>
+</html>
