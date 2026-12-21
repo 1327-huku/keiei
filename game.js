@@ -75,6 +75,49 @@
     { n: 'ホテル',             s: 'ホテル',     i: '🏨', c: '#93c9f2', cost: 2e11, b: 6e5 },
   ];
 
+  // 海外の街「ベイ・シティ」：通貨はクラウン（Ⓒ）。物価は本拠地の1000倍（稼ぎの単位はⒸ）
+  const BAY = [
+    { n: '海辺のカフェ',   s: 'カフェ',   i: '🥤', c: '#8fd6e8', cost: 0,    b: 1 },
+    { n: 'シーフード食堂', s: '食堂',     i: '🦐', c: '#f7b7a3', cost: 8e5,  b: 3 },
+    { n: 'ヨット教室',     s: 'ヨット',   i: '⛵', c: '#9fd4f5', cost: 8e6,  b: 10 },
+    { n: 'サーフショップ', s: 'サーフ',   i: '🏄', c: '#7fc8d8', cost: 8e7,  b: 30 },
+    { n: '水族館',         s: '水族館',   i: '🐠', c: '#a8e6e0', cost: 8e8,  b: 90 },
+    { n: 'マリーナ',       s: 'マリーナ', i: '🛥️', c: '#b3c6f2', cost: 8e9,  b: 300 },
+    { n: '高級リゾート',   s: 'リゾート', i: '🏝️', c: '#f5d58a', cost: 8e10, b: 1000 },
+    { n: 'カジノホテル',   s: 'カジノ',   i: '🎰', c: '#e8a6d6', cost: 8e11, b: 4000 },
+    { n: '国際空港',       s: '空港',     i: '🛫', c: '#c2cbd6', cost: 8e12, b: 2e4 },
+    { n: '超高層タワー',   s: 'タワー',   i: '🏙️', c: '#aee0f0', cost: 8e13, b: 1e5 },
+    { n: '海上都市',       s: '海上都市', i: '🚢', c: '#9ad0ff', cost: 8e14, b: 6e5 },
+  ];
+  let SH = SHOPS;               // いま地図に出している街の店データ
+  const BAY_UNLOCK = 1e15;      // 通算1,000兆円（大富豪）で海外進出
+  const RATE_BASE = 2e4;        // 初期の為替：1Ⓒ＝2万円
+  const RATE_MIN = 2000, RATE_MAX = 5e7;
+  const RATE_VOL = 0.003;       // 1秒あたりの為替の揺れ
+  const RATE_DRIFT = 0.00002;   // 1秒あたりの上昇（約1時間で×1.07。インフレ）
+  const RATE_NEWS = 0.004;      // 1秒あたりに為替ニュースが出る確率
+  const FEE = 0.02;             // 両替の手数料（2%）
+
+  // 今の街の通貨まわり。所持金 S.money は「いま表示している街の通貨」、もう一方は S.other に入る
+  const isBay = () => S.city === 'b';
+  const U = () => (isBay() ? 'Ⓒ' : '円');
+  const priceMul = () => (isBay() ? 1000 : 1);
+  const yen = () => (isBay() ? S.other.money : S.money);
+  const crown = () => (isBay() ? S.money : S.other.money);
+  function setPools(y, c) {
+    if (isBay()) { S.other.money = y; S.money = c; } else { S.money = y; S.other.money = c; }
+  }
+  const addYen = (x) => setPools(yen() + x, crown());
+  const toYen = (x) => (isBay() ? x * S.rate : x);
+  // 稼ぎは「いまの通貨」で入り、通算・ランクは円に換算して数える
+  function addIncome(x) {
+    if (!(x > 0)) return;
+    S.money += x;
+    const y = toYen(x);
+    S.run += y;
+    S.total += y;
+  }
+
   const RANKS = [
     [0,    '🏪', '屋台主'],
     [1e5,  '🏬', '店長'],
@@ -186,12 +229,18 @@
       achv: keep.achv || [],
       last: Date.now(),
       shops: SHOPS.map((_, i) => newShop(i === 0)),
+      city: 'h',
+      other: keep.other || { money: 0, shops: BAY.map((_, i) => newShop(i === 0)) },
+      bayOn: !!keep.bayOn,
+      rate: keep.rate || RATE_BASE,
+      rateHist: keep.rateHist || [],
+      exchN: keep.exchN || 0,
     };
   }
   function load() {
     try {
       const v = JSON.parse(localStorage.getItem(KEY));
-      if (v && Array.isArray(v.shops) && v.shops.length === SHOPS.length) return v;
+      if (v && Array.isArray(v.shops) && v.shops.length === SH.length) return v;
     } catch (e) { /* 壊れたデータは新規扱い */ }
     return null;
   }
@@ -221,17 +270,31 @@
       }))
     : makeStocks();
   if (typeof S.snd !== 'boolean') S.snd = true;
+  // 海外の街（古いセーブにはない項目を補う）
+  S.city = S.city === 'b' ? 'b' : 'h';
+  S.bayOn = !!S.bayOn;
+  S.rate = +S.rate || RATE_BASE;
+  S.rateHist = Array.isArray(S.rateHist) && S.rateHist.length ? S.rateHist.slice(-LONG_LEN) : [S.rate];
+  S.exchN = +S.exchN || 0;
+  const normShops = (arr) => arr.map((s) => ({
+    open: !!s.open, lv: s.lv || 1, staff: s.staff || 0, tap: +s.tap || 0, auto: +s.auto || 0, spend: +s.spend || 0,
+  }));
+  const oth = S.other;
+  S.other = oth && Array.isArray(oth.shops) && oth.shops.length === SHOPS.length
+    ? { money: +oth.money || 0, shops: normShops(oth.shops) }
+    : { money: 0, shops: BAY.map((_, i) => newShop(i === 0)) };
+  SH = S.city === 'b' ? BAY : SHOPS;
 
   /* =====================================================
    * 経済
    * ===================================================== */
   const mult = () => 1 + FAME_BONUS * S.fame;
-  const perTap = (i) => SHOPS[i].b * S.shops[i].lv * TAP_MULT * mult();
-  const perStaff = (i) => SHOPS[i].b * STAFF_RATE * S.shops[i].lv * mult();
+  const perTap = (i) => SH[i].b * S.shops[i].lv * TAP_MULT * mult();
+  const perStaff = (i) => SH[i].b * STAFF_RATE * S.shops[i].lv * mult();
   const shopPerSec = (i) => (S.shops[i].open ? S.shops[i].staff * perStaff(i) : 0);
-  const perSec = () => SHOPS.reduce((a, _, i) => a + shopPerSec(i), 0);
-  const lvUnit = (i, lv) => Math.ceil(SHOPS[i].b * 15 * Math.pow(LV_GROWTH, lv - 1));
-  const hireUnit = (i, st) => Math.ceil(SHOPS[i].b * 40 * Math.pow(HIRE_GROWTH, st));
+  const perSec = () => SH.reduce((a, _, i) => a + shopPerSec(i), 0);
+  const lvUnit = (i, lv) => Math.ceil(SH[i].b * 15 * priceMul() * Math.pow(LV_GROWTH, lv - 1));
+  const hireUnit = (i, st) => Math.ceil(SH[i].b * 40 * priceMul() * Math.pow(HIRE_GROWTH, st));
   const lvCost = (i) => lvUnit(i, S.shops[i].lv);
   const hireCost = (i) => hireUnit(i, S.shops[i].staff);
   const prestigeGain = () => Math.floor(Math.sqrt(S.run / PRESTIGE_AT));
@@ -268,9 +331,7 @@
   // 売上を店ごとに記録する（kind は 'tap' か 'auto'）
   function gainShop(i, x, kind) {
     if (!(x > 0)) return;
-    S.money += x;
-    S.run += x;
-    S.total += x;
+    addIncome(x);
     S.shops[i][kind] += x;
   }
   // 投資（開店・拡張・雇用）を店ごとに記録する
@@ -478,7 +539,7 @@
     { id: 'combo',   ic: '🔥', n: '連打の達人',     d: '30コンボを出す',            ok: () => S.maxCombo >= 30 },
     { id: 'open3',   ic: '🏪', n: '商店街デビュー', d: '3店を開店する',             ok: () => openCount() >= 3 },
     { id: 'open6',   ic: '🏬', n: '街の人気者',     d: '6店を開店する',             ok: () => openCount() >= 6 },
-    { id: 'open11',  ic: '🌆', n: '街のオーナー',   d: '全店を開店する',            ok: () => openCount() >= SHOPS.length },
+    { id: 'open11',  ic: '🌆', n: '街のオーナー',   d: '全店を開店する',            ok: () => openCount() >= SH.length },
     { id: 'lv10',    ic: '⬆️', n: '名店への道',     d: 'どれかの店をLv10にする',    ok: () => S.shops.some((s) => s.lv >= 10) },
     { id: 'staff10', ic: '👥', n: '仲間たち',       d: '従業員が合計10人',          ok: () => staffCount() >= 10 },
     { id: 'staff50', ic: '🧑‍🤝‍🧑', n: '大所帯',     d: '従業員が合計50人',          ok: () => staffCount() >= 50 },
@@ -493,17 +554,18 @@
     { id: 'mini1',   ic: '🎰', n: 'ビギナーズラック', d: 'ミニゲームで勝つ',        ok: () => S.miniWins >= 1 },
     { id: 'mini2',   ic: '🎯', n: '一攫千金',       d: 'ミニゲームで10万円以上の配当', ok: () => S.miniBest >= 1e5 },
     { id: 'fame',    ic: '🔄', n: '再出発',         d: '事業再編をする',            ok: () => S.fame >= 1 },
+    { id: 'bay',  ic: '🌊', n: '海を越えて',   d: 'ベイ・シティに進出する', ok: () => S.bayOn },
+    { id: 'exch', ic: '💱', n: '為替の達人',   d: '両替を10回する',         ok: () => S.exchN >= 10 },
   ];
-  const achReward = () => Math.max(300, Math.floor(perSec() * 180 + S.total * 0.002));
+  // 実績ボーナスは円換算で決め、いまの通貨に直して加える（ベイ・シティでⒸが膨らみすぎないように）
+  const achReward = () => Math.max(300, Math.floor((toYen(perSec()) * 180 + S.total * 0.002) / (isBay() ? S.rate : 1)));
   function checkAch() {
     ACH.forEach((a) => {
       if (S.achv.includes(a.id) || !a.ok()) return;
       S.achv.push(a.id);
       const r = achReward();
-      S.money += r;
-      S.run += r;
-      S.total += r;
-      toast(a.ic, `実績解除：${a.n}`, `ボーナス +${fmt(r)}円`);
+      addIncome(r);
+      toast(a.ic, `実績解除：${a.n}`, `ボーナス +${fmt(r)}${U()}`);
       chime([784, 1047, 1319], 0.08);
     });
   }
@@ -526,17 +588,17 @@
     const low = sh.findIndex((s) => s.open && s.lv < HIRE_LV);
     if (low >= 0) {
       const c = lvCost(low);
-      return { t: `「${SHOPS[low].s}」をレベル${HIRE_LV}に`, s: `⚙ →「拡張」${fmt(c)}円`, r: S.money / c, done: false };
+      return { t: `「${SH[low].s}」をレベル${HIRE_LV}に`, s: `⚙ →「拡張」${fmt(c)}${U()}`, r: S.money / c, done: false };
     }
     const hireI = sh.findIndex((s) => s.open && s.lv >= HIRE_LV);
     if (sh.every((s) => s.staff === 0) && hireI >= 0) {
       const c = hireCost(hireI);
-      return { t: '従業員を1人雇おう', s: `「${SHOPS[hireI].s}」の⚙ →「雇う」${fmt(c)}円`, r: S.money / c, done: false };
+      return { t: '従業員を1人雇おう', s: `「${SH[hireI].s}」の⚙ →「雇う」${fmt(c)}${U()}`, r: S.money / c, done: false };
     }
     const nx = sh.findIndex((s) => !s.open);
     if (nx >= 0) {
-      const c = SHOPS[nx].cost;
-      return { t: `「${SHOPS[nx].s}」を開店しよう`, s: `開店費用 ${fmt(c)}円`, r: S.money / c, done: false };
+      const c = SH[nx].cost;
+      return { t: `「${SH[nx].s}」を開店しよう`, s: `開店費用 ${fmt(c)}${U()}`, r: S.money / c, done: false };
     }
     return { t: '全店開店！ おめでとう', s: '事業再編で名声を得て、さらに稼ごう', r: 1, done: true };
   }
@@ -548,7 +610,7 @@
   const map = $('#map');
   const plots = [];
 
-  SHOPS.forEach((d, i) => {
+  SH.forEach((d, i) => {
     const p = document.createElement('div');
     p.className = 'plot closed';
     p.style.setProperty('--c', d.c);
@@ -650,14 +712,14 @@
     el.addEventListener('click', (e) => {
       e.stopPropagation();
       const bonus = Math.max(100, perSec() * 45, maxTapNow() * 25);
-      S.money += bonus; S.run += bonus; S.total += bonus;
+      addIncome(bonus);
       S.goldCount++;
       const r = el.getBoundingClientRect();
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
       anim.onfinish = null;
       el.remove();
       goldEl = null;
-      floatAt(x, y, `💰 +${fmt(bonus)}円！`, 'big');
+      floatAt(x, y, `💰 +${fmt(bonus)}${U()}！`, 'big');
       burst(x, y, ['🪙', '✨', '💛', '⭐'], 14, 110);
       chime([988, 1319, 1760], 0.07);
       bumpMoney();
@@ -675,7 +737,7 @@
    * パネル（管理シート・決算書・資産運用・実績・ミニゲーム）
    * 同時に開くのは1つだけ
    * ===================================================== */
-  const PANEL_EL = { sheet: '#sheet', ledger: '#ledger', invest: '#invest', achv: '#achv', games: '#games' };
+  const PANEL_EL = { sheet: '#sheet', ledger: '#ledger', invest: '#invest', achv: '#achv', games: '#games', exch: '#exch' };
   let panel = '';
   let sheetI = -1;
 
@@ -696,12 +758,12 @@
     if (!keepScrim) $('#scrim').classList.remove('show');
   }
   $('#scrim').addEventListener('click', () => hidePanel());
-  ['#shClose', '#lgClose', '#ivClose', '#acClose', '#gmClose'].forEach((s) => $(s).addEventListener('click', () => hidePanel()));
+  ['#shClose', '#lgClose', '#ivClose', '#acClose', '#gmClose', '#exClose'].forEach((s) => $(s).addEventListener('click', () => hidePanel()));
 
   function openSheet(i) {
     sheetI = i;
     showPanel('sheet');
-    $('#sheet').style.setProperty('--c', SHOPS[i].c);
+    $('#sheet').style.setProperty('--c', SH[i].c);
     renderSheet();
   }
   function openLedger() { showPanel('ledger'); renderLedger(); }
@@ -720,7 +782,7 @@
   $('#shOpen').addEventListener('click', () => {
     const i = sheetI;
     if (i < 0) return;
-    const d = SHOPS[i];
+    const d = SH[i];
     if (!S.shops[i].open && S.money >= d.cost) {
       spend(i, d.cost);
       S.shops[i].open = true;
@@ -767,7 +829,7 @@
 
   function renderSheet() {
     if (sheetI < 0) return;
-    const i = sheetI, s = S.shops[i], d = SHOPS[i];
+    const i = sheetI, s = S.shops[i], d = SH[i];
     $('#shIco').textContent = d.i;
     $('#shIco').style.background = `linear-gradient(160deg, #fff, ${d.c})`;
     $('#shTitle').textContent = d.n;
@@ -779,7 +841,7 @@
       sub.textContent = '未開店';
       setHtml(info, '<p class="sub-info">この区画はまだ開店していません。</p>');
       op.hidden = false;
-      op.textContent = `開店する（${fmt(d.cost)}円）`;
+      op.textContent = `開店する（${fmt(d.cost)}${U()}）`;
       op.disabled = S.money < d.cost;
       up.hidden = true;
       hire.hidden = true;
@@ -803,12 +865,12 @@
       `<div class="stat"><small>従業員</small><b>${s.staff}/${MAX_STAFF}</b></div>` +
       `<div class="stat"><small>毎秒</small><b>+${fmt(shopPerSec(i))}</b></div>` +
       `</div>` +
-      `<p class="sub-info">作業1回 <b>+${fmt(perTap(i))}円</b>　｜　今期の売上 <b>${fmt(shopSales(s))}円</b></p>` +
+      `<p class="sub-info">作業1回 <b>+${fmt(perTap(i))}${U()}</b>　｜　今期の売上 <b>${fmt(shopSales(s))}${U()}</b></p>` +
       `<div class="share"><i style="width:${(shopSales(s) / top * 100).toFixed(1)}%"></i></div>` +
       `<p class="share-note">店の中で一番の売上を100%としたときの割合</p>`);
 
     const ql = calcLv(i);
-    up.textContent = `拡張 Lv${s.lv} → ${s.lv + ql.n}（${fmt(ql.cost)}円）`;
+    up.textContent = `拡張 Lv${s.lv} → ${s.lv + ql.n}（${fmt(ql.cost)}${U()}）`;
     up.disabled = S.money < ql.cost;
 
     if (s.lv < HIRE_LV) {
@@ -822,8 +884,8 @@
     } else {
       const qh = calcHire(i);
       hire.disabled = S.money < qh.cost;
-      hire.textContent = `従業員を雇う +${qh.n}人（${fmt(qh.cost)}円）`;
-      note.textContent = `1人雇うと毎秒 +${fmt(perStaff(i))}円 増えます（作業の収入は変わりません）。`;
+      hire.textContent = `従業員を雇う +${qh.n}人（${fmt(qh.cost)}${U()}）`;
+      note.textContent = `1人雇うと毎秒 +${fmt(perStaff(i))}${U()} 増えます（作業の収入は変わりません）。`;
     }
   }
 
@@ -831,7 +893,7 @@
   function renderLedger() {
     let sales = 0, spent = 0, best = -1, bestV = -1;
     const maxS = Math.max(1, ...S.shops.map(shopSales));
-    const rows = SHOPS.map((d, i) => {
+    const rows = SH.map((d, i) => {
       const s = S.shops[i];
       if (!s.open) {
         return `<tr><td class="name mute">${d.i} ${d.s}</td><td colspan="3" class="mute">未開店</td></tr>`;
@@ -843,9 +905,9 @@
       const diff = sl - s.spend;
       return `<tr>` +
         `<td class="name">${d.i} ${d.s}<span class="sub2">Lv${s.lv} ・ 👤${s.staff}</span></td>` +
-        `<td>${fmt(sl)}円<span class="bar"><i style="width:${(sl / maxS * 100).toFixed(1)}%"></i></span><span class="sub2">作業 ${fmt(s.tap)} ／ 自動 ${fmt(s.auto)}</span></td>` +
-        `<td>${fmt(s.spend)}円</td>` +
-        `<td class="${diff >= 0 ? 'pos' : 'neg'}">${signed(diff)}円</td>` +
+        `<td>${fmt(sl)}${U()}<span class="bar"><i style="width:${(sl / maxS * 100).toFixed(1)}%"></i></span><span class="sub2">作業 ${fmt(s.tap)} ／ 自動 ${fmt(s.auto)}</span></td>` +
+        `<td>${fmt(s.spend)}${U()}</td>` +
+        `<td class="${diff >= 0 ? 'pos' : 'neg'}">${signed(diff)}${U()}</td>` +
         `</tr>`;
     }).join('');
 
@@ -861,22 +923,22 @@
     $('#lgSub').textContent = `第${S.hist.length + 1}期 ・ 名声 ★${S.fame}`;
     setHtml($('#lgBody'),
       `<div class="sumgrid">` +
-      `<div class="sumcard"><small>今期の売上</small><b>${fmt(sales)}円</b></div>` +
-      `<div class="sumcard"><small>今期の投資</small><b>${fmt(spent)}円</b></div>` +
-      `<div class="sumcard"><small>現在の残高</small><b>${fmt(S.money)}円</b></div>` +
-      `<div class="sumcard"><small>毎秒の収入</small><b>+${fmt(perSec())}円</b></div>` +
+      `<div class="sumcard"><small>今期の売上</small><b>${fmt(sales)}${U()}</b></div>` +
+      `<div class="sumcard"><small>今期の投資</small><b>${fmt(spent)}${U()}</b></div>` +
+      `<div class="sumcard"><small>現在の残高</small><b>${fmt(S.money)}${U()}</b></div>` +
+      `<div class="sumcard"><small>毎秒の収入</small><b>+${fmt(perSec())}${U()}</b></div>` +
       `</div>` +
-      `<p class="lg-note">${best >= 0 ? `一番稼いでいる店：<b>${SHOPS[best].n}</b>（${fmt(bestV)}円）` : '店を開店すると、ここに売上が表示されます。'}</p>` +
+      `<p class="lg-note">${best >= 0 ? `一番稼いでいる店：<b>${SH[best].n}</b>（${fmt(bestV)}${U()}）` : '店を開店すると、ここに売上が表示されます。'}</p>` +
       `<div class="lg-wrap"><table class="lg">` +
       `<thead><tr><th>店</th><th>売上</th><th>投資</th><th>差引</th></tr></thead>` +
       `<tbody>${rows}</tbody>` +
-      `<tfoot><tr><td>合計</td><td>${fmt(sales)}円</td><td>${fmt(spent)}円</td>` +
-      `<td class="${total >= 0 ? 'pos' : 'neg'}">${signed(total)}円</td></tr></tfoot>` +
+      `<tfoot><tr><td>合計</td><td>${fmt(sales)}${U()}</td><td>${fmt(spent)}${U()}</td>` +
+      `<td class="${total >= 0 ? 'pos' : 'neg'}">${signed(total)}${U()}</td></tr></tfoot>` +
       `</table></div>` +
       `<p class="lg-note">売上は作業と従業員の収入の合計、投資は開店・拡張・雇用の費用です。</p>` +
       `<p class="lg-note">怪しい男の投資損益（今期）：<b class="${S.invPL >= 0 ? 'pos' : 'neg'}">${signed(S.invPL, true)}円</b>　運用中 ${S.inv.length}件</p>` +
-      `<p class="lg-note">総資産（所持金＋株＋運用中の額）：<b>${fmt(Math.round(S.money + stockVal + dealVal))}円</b></p>` +
-      `<p class="lg-note">ミニゲームの収支（今期）：<b class="${S.miniPL >= 0 ? 'pos' : 'neg'}">${signed(S.miniPL, true)}円</b></p>` +
+      `<p class="lg-note">総資産（所持金＋株＋運用中の額）：<b>${fmt(Math.round(yen() + stockVal + dealVal))}円</b></p>` +
+      `<p class="lg-note">ミニゲームの収支（今期）：<b class="${S.miniPL >= 0 ? 'pos' : 'neg'}">${signed(S.miniPL, true)}${U()}</b></p>` +
       `<p class="lg-note">株の実現損益（今期）：<b class="${S.stockPL >= 0 ? 'pos' : 'neg'}">${signed(S.stockPL, true)}円</b>　配当の累計：<b class="pos">+${fmt(S.divTotal)}円</b></p>` +
       (hist ? `<h4 style="margin:14px 0 0;font-size:13px">過去の期</h4>${hist}` : ''));
   }
@@ -887,15 +949,19 @@
   function doPrestige() {
     const g = prestigeGain();
     if (g < 1) return;
-    const sales = S.shops.reduce((a, s) => a + shopSales(s), 0);
-    const spent = S.shops.reduce((a, s) => a + s.spend, 0);
+    // 両方の街の売上・投資を円に換算して記録する
+    const homeS = isBay() ? S.other.shops : S.shops, bayS = isBay() ? S.shops : S.other.shops;
+    const sales = homeS.reduce((a, s) => a + shopSales(s), 0) + bayS.reduce((a, s) => a + shopSales(s) * S.rate, 0);
+    const spent = homeS.reduce((a, s) => a + s.spend, 0) + bayS.reduce((a, s) => a + s.spend * S.rate, 0);
     const hist = S.hist.concat([{ sales, spend: spent, fame: g, pl: S.invPL }]).slice(-20);
     S = freshState({
       total: S.total, fame: S.fame + g, chapter: S.chapter, tut: true, snd: S.snd, hist,
       inv: S.inv, offerAt: S.offerAt, dealsSeen: S.dealsSeen, stocks: S.stocks, stockT: S.stockT,
       divTotal: S.divTotal, miniBest: S.miniBest, miniWins: S.miniWins,
       taps: S.taps, maxCombo: S.maxCombo, goldCount: S.goldCount, achv: S.achv,
+      bayOn: S.bayOn, rate: S.rate, rateHist: S.rateHist, exchN: S.exchN,
     });
+    SH = SHOPS;
     hidePanel();
     combo = 0;
     updateCombo();
@@ -907,11 +973,11 @@
   $('#btnPre').addEventListener('click', () => {
     const g = prestigeGain();
     if (g < 1) {
-      modal('事業再編', `今期の売上が${fmt(PRESTIGE_AT)}円に届くと使えます。店を育てて、大きく稼いでみましょう。`);
+      modal('事業再編', `今期の売上が${fmt(PRESTIGE_AT)}${U()}に届くと使えます。店を育てて、大きく稼いでみましょう。`);
       return;
     }
     modal('事業再編',
-      `今の店をすべてリセットして、名声 <b>+${g}</b> を得ます。<br>` +
+      `両方の街の店と現金をすべてリセットして、名声 <b>+${g}</b> を得ます。<br>` +
       `名声1につき、全収入が+${Math.round(FAME_BONUS * 100)}%になります。<br>` +
       `株や運用中の投資は引き継がれます。<br>` +
       `今期の決算は「過去の期」として残ります。よろしいですか？`,
@@ -966,7 +1032,7 @@
       `<div class="odd"><span>${o[2]}</span><b class="${o[1] >= 1 ? 'pos' : 'neg'}">${o[1] === 0 ? '全損' : '×' + o[1]}</b><em>${Math.round(o[0] * 100)}%</em></div>`
     ).join('');
     document.querySelectorAll('.amt').forEach((b) => {
-      const amt = Math.floor(S.money * (+b.dataset.p));
+      const amt = Math.floor(yen() * (+b.dataset.p));
       b.textContent = `${Math.round(b.dataset.p * 100)}%（${fmt(amt)}円）`;
       b.disabled = amt < INVEST_MIN || S.inv.length >= MAX_DEALS;
     });
@@ -981,11 +1047,11 @@
 
   // 投資を実行する（怪しい男の話からでも、資産運用の一覧からでも同じ処理）
   function invest(p, pct) {
-    const amt = Math.floor(S.money * pct);
-    if (amt < INVEST_MIN || amt > S.money || S.inv.length >= MAX_DEALS) return false;
+    const amt = Math.floor(yen() * pct);
+    if (amt < INVEST_MIN || amt > yen() || S.inv.length >= MAX_DEALS) return false;
     const t = DEAL_TIERS[p.tier];
     const o = drawOutcome(p.tier);
-    S.money -= amt;
+    addYen(-amt);
     S.inv.push({ name: p.name, tier: p.tier, amt, mult: o[1], label: o[2], endAt: Date.now() + t.dur * 1000 });
     S.dealsSeen++;
     beep(520, 0.12, 'triangle', 0.05);
@@ -999,6 +1065,109 @@
       if (!pendingDeal) return;
       if (invest(pendingDeal, +b.dataset.p)) { closeOffer(); scheduleOffer(); }
     });
+  });
+
+  /* =====================================================
+   * 海外進出（ベイ・シティ）・為替・両替所
+   * ===================================================== */
+  function checkBay() {
+    if (S.bayOn || S.total < BAY_UNLOCK) return;
+    S.bayOn = true;
+    modal('🌊 海を越えて',
+      'ついに大富豪。すると、海の向こうのベイ・シティから出店の話が届いた。現地の通貨はクラウン（Ⓒ）。物価は桁違いに高いけれど、稼ぎもまた大きい。「両替所」で円とクラウンを交換しながら、新しい街を育てよう。');
+    chime([523, 659, 784, 1047], 0.1);
+    confetti(true);
+    save();
+  }
+  function switchCity(to) {
+    if (!S.bayOn || (to === 'b') === isBay()) return;
+    const m = S.money, sh = S.shops;
+    S.money = S.other.money; S.shops = S.other.shops;
+    S.other = { money: m, shops: sh };
+    S.city = to;
+    SH = to === 'b' ? BAY : SHOPS;
+    hidePanel();
+    combo = 0;
+    updateCombo();
+    chime(to === 'b' ? [784, 988] : [660, 523], 0.08);
+    toast(to === 'b' ? '🌊' : '🏯', to === 'b' ? 'ベイ・シティに移動' : '本拠地に戻りました', to === 'b' ? '通貨はクラウン（Ⓒ）' : '通貨は円');
+    save();
+    render();
+  }
+  // 為替：1Ⓒ あたりの円。毎秒少しずつ動き、ときどき大きく跳ねる。全体として少しずつ上がる（インフレ）
+  function tickRate(withNews) {
+    const anchor = RATE_BASE * Math.exp(RATE_DRIFT * S.stockT);
+    let ret = RATE_VOL * gauss() + RATE_DRIFT - 0.01 * Math.log(S.rate / anchor);
+    if (withNews !== false && Math.random() < RATE_NEWS) {
+      const up = Math.random() < 0.5;
+      const jump = (up ? 1 : -1) * (0.08 + Math.random() * 0.12);
+      ret += jump;
+      newsLog.unshift(`💱 Ⓒが${up ? '急騰' : '急落'}（${up ? '+' : '−'}${Math.round(Math.abs(jump) * 100)}%）`);
+      newsLog = newsLog.slice(0, 5);
+    }
+    S.rate = Math.min(RATE_MAX, Math.max(RATE_MIN, S.rate * Math.exp(ret)));
+    if (S.stockT % LONG_EVERY === 0) {
+      S.rateHist.push(S.rate);
+      if (S.rateHist.length > LONG_LEN) S.rateHist.shift();
+    }
+  }
+  function exchange(buy, pct) {
+    let y = yen(), c = crown();
+    if (buy) {
+      const spend = Math.floor(y * pct);
+      const got = Math.floor(spend / (S.rate * (1 + FEE)));
+      if (spend < 100 || got < 1) return;
+      y -= spend; c += got;
+      floatAt(innerWidth / 2, innerHeight * 0.4, `💱 ${fmt(got)}Ⓒ を買いました`, 'small');
+    } else {
+      const sell = Math.floor(c * pct);
+      const got = Math.floor(sell * S.rate * (1 - FEE));
+      if (sell < 1 || got < 1) return;
+      c -= sell; y += got;
+      floatAt(innerWidth / 2, innerHeight * 0.4, `💱 ${fmt(got)}円 を受け取りました`, 'small');
+    }
+    setPools(y, c);
+    S.exchN++;
+    beep(740, 0.08, 'triangle', 0.05);
+    checkAch();
+    save();
+    render();
+  }
+  function renderExch() {
+    if (panel !== 'exch') return;
+    const r = S.rate;
+    const first = S.rateHist[0] || r;
+    const chg = (r - first) / first * 100;
+    const yb = yen(), cb = crown();
+    const hist = S.rateHist.length >= 2 ? S.rateHist : [r, r];
+    const mn = Math.min(...hist), mx = Math.max(...hist), span = (mx - mn) || 1;
+    const pts = hist.map((v, j) => (j / (hist.length - 1) * 100).toFixed(1) + ',' + (33 - (v - mn) / span * 30).toFixed(1));
+    const btns = (buy) => [0.25, 0.5, 1].map((p) => {
+      const amt = buy ? Math.floor(yb * p) : Math.floor(cb * p);
+      const out = buy ? Math.floor(amt / (r * (1 + FEE))) : Math.floor(amt * r * (1 - FEE));
+      const off = out < 1 || (buy && amt < 100);
+      return `<button class="btn ghost ex-b" data-act="${buy ? 'buy' : 'sell'}" data-p="${p}" ${off ? 'disabled' : ''}>` +
+        `${Math.round(p * 100)}%<small>${buy ? '→ ' + fmtShort(out) + 'Ⓒ' : '→ ' + fmtShort(out) + '円'}</small></button>`;
+    }).join('');
+    setHtml($('#exBody'),
+      `<div class="ex-hero"><small>今のレート</small><b>1Ⓒ ＝ ${fmt(Math.round(r))}円</b>` +
+      `<span class="lst${chg >= 0 ? '' : ' dn'}">${chg >= 0 ? '+' : '−'}${Math.abs(chg).toFixed(1)}%（直近の推移）</span></div>` +
+      `<svg class="spark ${chg >= 0 ? 'up' : 'down'}" viewBox="0 0 100 36" preserveAspectRatio="none"><polygon points="0,36 ${pts.join(' ')} 100,36"/><polyline points="${pts.join(' ')}"/></svg>` +
+      `<div class="pf"><div><small>所持（円）</small><b>${fmtShort(yb)}円</b></div>` +
+      `<div><small>所持（Ⓒ）</small><b>${fmtShort(cb)}Ⓒ</b></div>` +
+      `<div><small>両替回数</small><b>${S.exchN}回</b></div></div>` +
+      `<p class="iv-note">手数料は2%。レートは毎秒少しずつ動き、ときどき大きく跳ねます。全体としては少しずつ上がっています。</p>` +
+      `<div class="ex-sec"><h4>円 → Ⓒ で買う</h4><div class="ex-grid">${btns(true)}</div></div>` +
+      `<div class="ex-sec"><h4>Ⓒ → 円 で売る</h4><div class="ex-grid">${btns(false)}</div></div>`);
+  }
+  $('#btnExch').addEventListener('click', () => { showPanel('exch'); renderExch(); });
+  $('#citySeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) switchCity(b.dataset.c);
+  });
+  $('#exBody').addEventListener('click', (e) => {
+    const b = e.target.closest('.ex-b');
+    if (b && !b.disabled) exchange(b.dataset.act === 'buy', +b.dataset.p);
   });
 
   /* ---------- 株式市場 ---------- */
@@ -1021,7 +1190,7 @@
       if (r > 0 && st.n > 0) tot += st.n * st.price * r;
     });
     if (tot >= 1) {
-      S.money += tot;
+      addYen(tot);
       S.divTotal += tot;
       divPending += tot;
     }
@@ -1053,10 +1222,10 @@
   }
   function buyStock(k, pct) {
     const st = S.stocks[k];
-    const n = Math.floor(S.money * pct / st.price);
+    const n = Math.floor(yen() * pct / st.price);
     if (n < 1) return;
     const cost = n * st.price;
-    S.money -= cost;
+    addYen(-cost);
     st.avg = (st.avg * st.n + cost) / (st.n + n);
     st.n += n;
     floatAt(innerWidth / 2, innerHeight * 0.35, `買 ${fmt(n)}株（−${fmt(cost)}円）`, 'small');
@@ -1069,7 +1238,7 @@
     const n = pct >= 1 ? st.n : Math.floor(st.n * pct);
     if (n < 1) return;
     const got = n * st.price;
-    S.money += got;
+    addYen(got);
     S.stockPL += (st.price - st.avg) * n;
     st.n -= n;
     if (st.n === 0) st.avg = 0;
@@ -1185,7 +1354,7 @@
 
       const bb = card.querySelectorAll('.sb');
       [0.1, 0.5].forEach((p, j) => {
-        const n = Math.floor(S.money * p / st.price);
+        const n = Math.floor(yen() * p / st.price);
         bb[j].textContent = `買 ${p * 100}%（${fmt(n)}株）`;
         bb[j].disabled = n < 1;
       });
@@ -1232,7 +1401,7 @@
     const full = S.inv.length >= MAX_DEALS;
     document.querySelectorAll('.iv-amt').forEach((b) => {
       const pc = +b.dataset.p;
-      const amt = Math.floor(S.money * pc);
+      const amt = Math.floor(yen() * pc);
       b.textContent = `${Math.round(pc * 100)}%（${fmt(amt)}円）`;
       b.disabled = amt < INVEST_MIN || full;
     });
@@ -1253,7 +1422,7 @@
   function checkOffer() {
     if (pendingDeal || $('#deal').classList.contains('show')) return;
     if (!S.tut || modalOpen || modalQ.length) return;
-    if (S.money < OFFER_MIN_MONEY || S.inv.length >= MAX_DEALS) return;
+    if (yen() < OFFER_MIN_MONEY || S.inv.length >= MAX_DEALS) return;
     if (Date.now() >= S.offerAt) showOffer();
   }
 
@@ -1267,7 +1436,7 @@
     done.forEach((d) => {
       const back = d.amt * d.mult;
       const diff = back - d.amt;
-      S.money += back;
+      addYen(back);
       S.invPL += diff;
       const title = d.mult >= 2 ? '大成功！' : d.mult >= 1 ? '運用成功' : d.mult > 0 ? '運用失敗…' : '全額損失…';
       modal(title,
@@ -1349,7 +1518,7 @@
   function refreshBet() {
     document.querySelectorAll('.bet-b').forEach((b) => b.classList.toggle('on', +b.dataset.p === gmSel));
     const v = $('#betV');
-    if (v) v.textContent = fmt(betNow()) + '円';
+    if (v) v.textContent = fmt(betNow()) + U();
   }
 
   function gmMenu() {
@@ -1361,7 +1530,7 @@
     $('#gmBack').hidden = true;
     $('#gmBody').innerHTML =
       `<p class="gm-lead">ちょっと一息。賭けて一攫千金を狙おう。賭け金は所持金から払います。</p>` +
-      `<p class="gm-best">これまでの最高配当：<b>${fmt(S.miniBest)}円</b></p>` +
+      `<p class="gm-best">これまでの最高配当：<b>${fmt(S.miniBest)}${U()}</b></p>` +
       GM_LIST.map((g) =>
         `<button class="gm-card" data-act="open" data-id="${g.id}">` +
         `<span class="gi">${g.ic}</span>` +
@@ -1431,7 +1600,7 @@
     if (ret > S.miniBest) S.miniBest = ret;
     save();
     if (gm === g) {
-      gmMsg(text + (ret > g.bet ? `　+${fmt(ret - g.bet)}円` : ret > 0 ? '　賭け金が戻りました' : ''));
+      gmMsg(text + (ret > g.bet ? `　+${fmt(ret - g.bet)}${U()}` : ret > 0 ? '　賭け金が戻りました' : ''));
       setPlay('もう一度遊ぶ', false);
       showCtl(['tStop', 'scrAll', 'hCtl', 'hCard', 'hInfo', 'tbar'], false);
       refreshBet();
@@ -1442,7 +1611,7 @@
     }
     if (ret >= g.bet * 20) {
       confetti(true);
-      modal('大当たり！', `${text}<br>払い戻し <b>${fmt(ret)}円</b>`);
+      modal('大当たり！', `${text}<br>払い戻し <b>${fmt(ret)}${U()}</b>`);
     }
     render();
   }
@@ -1664,7 +1833,7 @@
     loB.innerHTML = `低い ▼<small>${ch.lo > 0 ? lab(ch.lo) : '—'}</small>`;
     hiB.disabled = ch.hi === 0;
     loB.disabled = ch.lo === 0;
-    $('#hInfo').textContent = `連勝 ${g.streak} ・ 回収できる額 ${fmt(Math.floor(g.pot))}円`;
+    $('#hInfo').textContent = `連勝 ${g.streak} ・ 回収できる額 ${fmt(Math.floor(g.pot))}${U()}`;
   }
   function hiGuess(higher) {
     const g = gm;
@@ -1738,8 +1907,13 @@
     if (moneyFull) fitFull(nf(Math.floor(shownMoney)));
     $('#money').textContent = money;
     fitMoney(money);
-    $('#rate').textContent = `毎秒 +${fmt(perSec())}円`;
+    $('#rate').textContent = `毎秒 +${fmt(perSec())}${U()}`;
     $('#btnSound').textContent = S.snd ? '🔊' : '🔇';
+    document.body.dataset.city = S.city;
+    $('#coinSym').textContent = isBay() ? 'Ⓒ' : '¥';
+    $('#moneyUnit').textContent = U() + (moneyFull ? ' ▸略す' : ' ▸全桁');
+    $('#cityBar').hidden = !S.bayOn;
+    document.querySelectorAll('#citySeg button').forEach((b) => b.classList.toggle('on', b.dataset.c === S.city));
 
     const ri = rankIndex();
     const rk = RANKS[ri];
@@ -1761,7 +1935,7 @@
 
     const pg = prestigeGain();
     $('#btnPre').disabled = pg < 1;
-    $('#preSub').textContent = pg < 1 ? `${fmt(PRESTIGE_AT)}円で解放` : `名声 +${pg}`;
+    $('#preSub').textContent = pg < 1 ? `${fmt(PRESTIGE_AT)}${U()}で解放` : `名声 +${pg}`;
     $('#achvSub').textContent = `実績 ${S.achv.length}/${ACH.length}`;
 
     const nx = nextPlotIndex();
@@ -1769,7 +1943,8 @@
     let bestI = -1, bestSales = 0;
     S.shops.forEach((s, i) => { if (s.open && shopSales(s) > bestSales) { bestSales = shopSales(s); bestI = i; } });
     plots.forEach((r, i) => {
-      const s = S.shops[i], d = SHOPS[i];
+      const s = S.shops[i], d = SH[i];
+      r.el.style.setProperty('--c', d.c);
       r.el.classList.toggle('closed', !s.open);
       r.el.classList.toggle('work', s.open && s.staff > 0);
       r.el.classList.toggle('next', !s.open && i === nx);
@@ -1778,13 +1953,13 @@
       r.ic.textContent = s.open ? d.i : '🔒';
       r.nm.textContent = s.open ? d.s : '';
       const inc = shopPerSec(i);
-      r.sub.textContent = s.open ? (inc > 0 ? `毎秒+${fmt(inc)}円` : '') : '';
+      r.sub.textContent = s.open ? (inc > 0 ? `毎秒+${fmt(inc)}${U()}` : '') : '';
       r.lvb.textContent = s.open ? `Lv${s.lv}` : '';
       r.lvb.className = 'lvb' + (s.lv >= 50 ? ' t3' : s.lv >= 25 ? ' t2' : s.lv >= 10 ? ' t1' : '');
       r.crew.textContent = s.open && s.staff > 0
         ? '🧑'.repeat(Math.min(s.staff, 6)) + (s.staff > 6 ? `+${s.staff - 6}` : '')
         : '';
-      r.price.textContent = s.open ? '' : fmt(d.cost) + '円';
+      r.price.textContent = s.open ? '' : fmt(d.cost) + U();
       r.gear.hidden = !s.open;
       r.earn.style.width = ((s.open ? shopSales(s) / maxS : 0) * 100).toFixed(1) + '%';
       r.crown.hidden = i !== bestI || bestSales <= 0;
@@ -1795,6 +1970,7 @@
     renderInvest();
     if (panel === 'ledger') renderLedger();
     if (panel === 'achv') renderAchv();
+    if (panel === 'exch') renderExch();
   }
 
   /* =====================================================
@@ -1805,10 +1981,9 @@
   let moneyFull = false;
   $('#moneyBox').addEventListener('click', () => {
     moneyFull = !moneyFull;
-    $('#moneyUnit').textContent = moneyFull ? '円 ▸略す' : '円 ▸全桁';
     render();
   });
-  const pendingEarn = SHOPS.map(() => 0);
+  const pendingEarn = SH.map(() => 0);
 
   // 全桁表示は画面の幅に収まるまで文字を小さくする（折り返しはさせない）
   function fitFull(text) {
@@ -1847,7 +2022,7 @@
       pendingEarn[i] = 0;
     });
     if (divPending >= 1) {
-      floatAt(innerWidth / 2, innerHeight * 0.3, `💹 配当 +${fmt(divPending)}円`, 'small');
+      floatAt(innerWidth / 2, innerHeight * 0.3, `💹 配当 +${fmt(divPending)}${U()}`, 'small');
       divPending = 0;
     }
   }
@@ -1866,14 +2041,14 @@
       });
     }
     stockAcc += dt;
-    while (stockAcc >= 1) { stockAcc -= 1; tickStocks(true); }
+    while (stockAcc >= 1) { stockAcc -= 1; tickStocks(true); tickRate(true); }
     if (combo > 0 && now - lastTap > COMBO_WINDOW) { combo = 0; updateCombo(); }
     shownMoney += (S.money - shownMoney) * Math.min(1, dt * 6);
     if (Math.abs(S.money - shownMoney) < 1 || S.money < shownMoney) shownMoney = S.money;
     uiAcc += dt;
     saveAcc += dt;
     idleAcc += dt;
-    if (uiAcc > 0.1) { uiAcc = 0; chapterCheck(); settleDeals(); checkAch(); checkOffer(); maybeGold(); render(); }
+    if (uiAcc > 0.1) { uiAcc = 0; chapterCheck(); checkBay(); settleDeals(); checkAch(); checkOffer(); maybeGold(); render(); }
     if (saveAcc > 3) { saveAcc = 0; save(); }
     if (idleAcc > 1.2) { idleAcc = 0; flushEarn(); }
     requestAnimationFrame(frame);
@@ -1886,7 +2061,7 @@
 
   const away = Math.min((Date.now() - (S.last || Date.now())) / 1000, AWAY_MAX);
   const divBefore = S.divTotal;
-  for (let k = 0, n = Math.floor(away); k < n; k++) tickStocks(false);   // 留守中も株は動いていた
+  for (let k = 0, n = Math.floor(away); k < n; k++) { tickStocks(false); tickRate(false); }   // 留守中も株は動いていた
   const divAway = S.divTotal - divBefore;
   divPending = 0;
   if (S.tut && away > 60 && perSec() > 0) {
@@ -1895,7 +2070,7 @@
       if (s.open && s.staff > 0) gainShop(i, shopPerSec(i) * away * AWAY_RATE, 'auto');
     });
     modal('おかえりなさい',
-      `留守の間に <b>${fmt(x)}円</b> 稼ぎました。<br>` +
+      `留守の間に <b>${fmt(x)}${U()}</b> 稼ぎました。<br>` +
       (divAway >= 1 ? `配当も <b>${fmt(divAway)}円</b> 受け取りました。<br>` : '') +
       `<small>離れている間は半分の効率で、最大4時間まで。</small>`);
   }

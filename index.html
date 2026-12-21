@@ -22,7 +22,7 @@
         <div class="rank-tx"><small>ランク</small><b id="rankName">屋台主</b></div>
       </div>
       <div class="money" id="moneyBox">
-        <span class="coin">¥</span>
+        <span class="coin" id="coinSym">¥</span>
         <div class="m-col">
           <div class="m-top"><b id="money">0</b><small id="moneyUnit">円 ▸全桁</small></div>
           <span class="rate" id="rate"></span>
@@ -42,6 +42,14 @@
       <div class="meter"><i id="gBar"></i></div>
       <small id="gS"></small>
     </section>
+
+    <div class="city-bar" id="cityBar" hidden>
+      <div class="seg city-seg" id="citySeg">
+        <button data-c="h" class="on">🏯 本拠地</button>
+        <button data-c="b">🌊 ベイ・シティ</button>
+      </div>
+      <button id="btnExch" class="chip-btn">💱 両替所</button>
+    </div>
 
     <main class="stage" id="stage">
       <div class="combo" id="combo" hidden></div>
@@ -131,6 +139,17 @@
       <button id="acClose" class="x" aria-label="閉じる">×</button>
     </div>
     <div id="achBody"></div>
+  </aside>
+
+  <!-- 両替所 -->
+  <aside class="sheet tall" id="exch" aria-live="polite">
+    <div class="grip"></div>
+    <div class="sh-head">
+      <span class="sh-ico">💱</span>
+      <div class="sh-tx"><small>円とクラウン（Ⓒ）を交換</small><h3>両替所</h3></div>
+      <button id="exClose" class="x" aria-label="閉じる">×</button>
+    </div>
+    <div id="exBody"></div>
   </aside>
 
   <!-- ミニゲーム -->

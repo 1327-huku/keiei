@@ -761,3 +761,36 @@ table.lg tfoot td { font-weight: 900; border-bottom: none; background: #fdf6e6; 
 @media (max-height: 640px) {
   .story { display: none; }
 }
+
+/* ---------- 海外：ベイ・シティ ---------- */
+.city-bar { display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; }
+.seg.city-seg { flex: 1; display: flex; }
+.seg.city-seg button { flex: 1; font-size: 12px; padding: 7px 8px; }
+.chip-btn {
+  flex: none; border: 0; border-radius: 999px; background: #fff; color: var(--blue);
+  padding: 8px 13px; font-size: 12px; font-weight: 900; box-shadow: 0 3px 0 #d6e4f5, 0 6px 10px rgba(42, 111, 192, 0.12);
+}
+.chip-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #d6e4f5; }
+body[data-city="b"] .map {
+  background: repeating-linear-gradient(45deg, #d6f2fc 0 10px, #bfe6f7 10px 20px);
+  box-shadow: inset 0 0 0 3px #8fd0ea, 0 8px 0 #6fb3d1, 0 18px 26px rgba(20, 80, 120, 0.2);
+}
+body[data-city="b"] .plot.closed { background: linear-gradient(160deg, #f5fdff, #d3eef8); box-shadow: 0 5px 0 #9fd3e6, inset 0 0 0 2px #fff; }
+body[data-city="b"] .plot.closed::before { border-color: #8cc7e0; }
+body[data-city="b"] .coin {
+  color: #0d4d78;
+  background: radial-gradient(circle at 35% 30%, #e6f7ff, #6ec6f0 55%, #2a8fc7);
+  box-shadow: inset 0 -3px 0 #1e6fa0, 0 2px 0 #fff;
+}
+body[data-city="b"] .money-full::after { content: "Ⓒ"; }
+body[data-city="b"] .lvb { background: linear-gradient(#6fd0f0, #1e8fc7); box-shadow: 0 2px 0 #14668f; }
+
+.ex-hero { text-align: center; margin-bottom: 8px; }
+.ex-hero small { display: block; font-size: 11px; font-weight: 800; color: var(--mute); }
+.ex-hero b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.ex-sec h4 { margin: 12px 0 6px; font-size: 13px; }
+.ex-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ex-grid .btn { height: 58px; font-size: 13px; flex-direction: column; box-shadow: 0 4px 0 #e2cfa6; }
+.ex-grid .btn { min-width: 0; padding: 0 4px; }
+.ex-grid .btn small { font-size: 10px; font-weight: 800; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ex-grid .btn:disabled { background: #efe9dc; color: #b8a98a; box-shadow: none; }
