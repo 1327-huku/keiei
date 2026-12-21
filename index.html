@@ -48,6 +48,7 @@
         <button data-c="h" class="on">🏯 本拠地</button>
         <button data-c="b">🌊 ベイ・シティ</button>
       </div>
+      <button id="btnCrew" class="chip-btn" hidden>👥 社員</button>
       <button id="btnExch" class="chip-btn">💱 両替所</button>
     </div>
 
@@ -152,6 +153,23 @@
     <div id="exBody"></div>
   </aside>
 
+  <!-- 社員 -->
+  <aside class="sheet tall" id="crew" aria-live="polite">
+    <div class="grip"></div>
+    <div class="sh-head">
+      <button id="crBack" class="x" hidden aria-label="戻る">‹</button>
+      <span class="sh-ico">👥</span>
+      <div class="sh-tx"><small id="crSub">一人ひとりの得意を活かそう</small><h3 id="crTitle">社員</h3></div>
+      <button id="crClose" class="x" aria-label="閉じる">×</button>
+    </div>
+    <div class="tabs" id="crTabs">
+      <button class="tab on" data-t="list">社員</button>
+      <button class="tab" data-t="hire">採用</button>
+      <button class="tab" data-t="policy">方針</button>
+    </div>
+    <div id="crBody"></div>
+  </aside>
+
   <!-- ミニゲーム -->
   <aside class="sheet tall" id="games" aria-live="polite">
     <div class="grip"></div>
@@ -170,6 +188,14 @@
       <div id="mBody"></div>
       <button id="mOk" class="btn ok row">OK</button>
       <button id="mCancel" class="btn ghost row" hidden>やめる</button>
+    </div>
+  </div>
+
+  <div class="modal" id="talk">
+    <div class="card-m talk">
+      <div class="tk-head"><span id="tkIc" class="tk-ic">🧑</span><div><b id="tkName"></b><small id="tkSub"></small></div></div>
+      <p id="tkSay" class="tk-say"></p>
+      <div id="tkCh" class="tk-ch"></div>
     </div>
   </div>
 
