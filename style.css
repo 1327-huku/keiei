@@ -716,6 +716,47 @@ table.lg tfoot td { font-weight: 900; border-bottom: none; background: #fdf6e6; 
 .tz.great { left: 46%; width: 8%; background: #f6b77a; }
 .tz.perfect { left: 49%; width: 2%; background: #f08a2c; }
 .tmark { position: absolute; top: -4px; bottom: -4px; left: 0; width: 6px; margin-left: -3px; border-radius: 4px; background: #4a3a2a; box-shadow: 0 0 0 2px #fff; }
+
+/* ピタ止め成功の演出 */
+.tbar.twin { animation: twGlow 0.5s ease-out 3; }
+.tbar.twin .tz.perfect { animation: twPerfect 0.25s ease-in-out infinite alternate; }
+@keyframes twGlow {
+  0%, 100% { box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.08), 0 0 0 0 rgba(255, 210, 60, 0); }
+  50% { box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.08), 0 0 24px 8px rgba(255, 200, 60, 0.9); }
+}
+@keyframes twPerfect { from { filter: brightness(1); } to { filter: brightness(1.8) saturate(1.5); } }
+.tflash {
+  position: fixed; inset: 0; z-index: 35; pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 246, 180, var(--a, 0.6)), rgba(255, 200, 80, 0) 70%);
+  animation: tfFade 0.9s ease-out forwards;
+}
+@keyframes tfFade { from { opacity: 1; } to { opacity: 0; } }
+.tbig {
+  position: fixed; left: 50%; top: 38%; z-index: 41; pointer-events: none;
+  transform: translate(-50%, -50%);
+  font-weight: 900; color: #fff; white-space: nowrap;
+  font-size: 46px; text-shadow: 0 4px 0 #c0601a, 0 0 22px #ffd34d, 0 0 40px #ff9a2a;
+  animation: tbPop 1.4s ease-out forwards;
+}
+.tbig.t1 { font-size: 64px; }
+.tbig.t2 { font-size: 84px; color: #fffbe0; text-shadow: 0 5px 0 #b5442b, 0 0 30px #fff27a, 0 0 60px #ff7a1a, 0 0 90px #ffd34d; }
+@keyframes tbPop {
+  0% { transform: translate(-50%, -50%) scale(0.2) rotate(-12deg); opacity: 0; }
+  18% { transform: translate(-50%, -50%) scale(1.25) rotate(4deg); opacity: 1; }
+  30% { transform: translate(-50%, -50%) scale(0.96) rotate(-2deg); }
+  42% { transform: translate(-50%, -50%) scale(1.05); }
+  100% { transform: translate(-50%, -70%) scale(1); opacity: 0; }
+}
+.app.shake { animation: appShake 0.6s ease-out; }
+@keyframes appShake {
+  0%, 100% { translate: 0 0; }
+  10% { translate: -6px 3px; }
+  20% { translate: 6px -4px; }
+  30% { translate: -5px 2px; }
+  40% { translate: 5px -2px; }
+  55% { translate: -3px 1px; }
+  70% { translate: 2px 0; }
+}
 .tlegend { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; font-weight: 800; color: var(--mute); margin-bottom: 12px; }
 .tlegend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .tlegend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
@@ -752,7 +793,8 @@ table.lg tfoot td { font-weight: 900; border-bottom: none; background: #fdf6e6; 
 @keyframes winFlash { 0%, 100% { filter: none; } 50% { filter: brightness(1.25) saturate(1.3); } }
 @keyframes cardFlip { from { transform: rotateY(90deg); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .cl, .orb, .stars, .plot.work .ic, .plot.next, .crown, .butterfly, #gBar::after { animation: none; }
+  .cl, .orb, .stars, .plot.work .ic, .plot.next, .crown, .butterfly, #gBar::after,
+  .app.shake, .tbar.twin, .tbar.twin .tz.perfect, .tbig, .tflash { animation: none; }
 }
 @media (max-height: 820px) {
   #story { -webkit-line-clamp: 1; }

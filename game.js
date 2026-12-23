@@ -2414,7 +2414,55 @@
     for (const z of TIM_ZONES) {
       if (d <= z[0]) { m = z[1]; text = z[2]; break; }
     }
+    if (m > 0) timWin(m);
     settle(g, g.bet * m, text);
+  }
+
+  // ピタ止め成功時の演出（倍率が高いほど派手に）
+  function timWin(m) {
+    const tier = m >= 30 ? 2 : m >= 4 ? 1 : 0;
+    const bar = $('#tbar');
+    const layer = $('#fx');
+    if (bar) {
+      bar.classList.remove('twin');
+      void bar.offsetWidth;          // アニメーションを毎回最初から
+      bar.classList.add('twin');
+      setTimeout(() => bar.classList.remove('twin'), 1400);
+    }
+    // 画面全体の金色フラッシュ
+    const fl = document.createElement('div');
+    fl.className = 'tflash';
+    fl.style.setProperty('--a', tier === 2 ? '0.9' : tier === 1 ? '0.6' : '0.35');
+    layer.appendChild(fl);
+    setTimeout(() => fl.remove(), 900);
+    // 倍率のドーン表示
+    const big = document.createElement('div');
+    big.className = 'tbig t' + tier;
+    big.textContent = `×${m}`;
+    layer.appendChild(big);
+    setTimeout(() => big.remove(), 1500);
+    // 紙吹雪のように何度も弾けるコイン・きらきら
+    const items = ['🪙', '✨', '⭐', '💛', '🎉', '💰', '🌟'];
+    const waves = tier === 2 ? 10 : tier === 1 ? 6 : 3;
+    const count = tier === 2 ? 16 : tier === 1 ? 11 : 7;
+    for (let k = 0; k < waves; k++) {
+      setTimeout(() => {
+        const x = innerWidth * (0.1 + Math.random() * 0.8);
+        const y = innerHeight * (0.25 + Math.random() * 0.4);
+        burst(x, y, items, count, 140 + tier * 40);
+      }, k * (tier === 2 ? 110 : 160));
+    }
+    // 揺れ・ファンファーレ
+    if (tier > 0) {
+      const app = $('.app');
+      app.classList.remove('shake');
+      void app.offsetWidth;
+      app.classList.add('shake');
+      setTimeout(() => app.classList.remove('shake'), 600);
+    }
+    if (tier === 2) chime([784, 988, 1175, 1568, 1976, 2349], 0.07);
+    else if (tier === 1) chime([784, 988, 1319, 1568], 0.08);
+    else chime([784, 1047], 0.08);
   }
 
   // --- ハイ＆ロー ---
