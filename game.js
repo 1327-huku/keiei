@@ -157,35 +157,48 @@
   const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
   const randRange = (r) => r[0] + Math.random() * (r[1] - r[0]);
 
-  // 金額の表示：万・億・兆・京…と単位を続け、下の桁まで全部見せる（例：1059177 → 105万9,177）
-  // 単位は大きい順。極（10^48）まで対応し、それ以上は「極」を重ねて表示する
-  const UNITS = [
-    [1e48, '極'], [1e44, '載'], [1e40, '正'], [1e36, '澗'], [1e32, '溝'], [1e28, '穣'],
-    [1e24, '秭'], [1e20, '垓'], [1e16, '京'], [1e12, '兆'], [1e8, '億'], [1e4, '万'],
-  ];
-  // 単位ごとに分けて文字列にし、残りの端数も返す
-  function splitUnits(n, lowest) {
-    let r = n, out = '';
-    for (const [u, name] of UNITS) {
-      if (u < lowest) break;
-      const v = Math.floor(r / u);
-      if (v > 0) { out += nf(v) + name; r -= v * u; }
+  // 金額の表示：4桁ごとに区切り、万・億・兆…と単位を付ける（例：1059177 → 105万9,177）
+  // 単位は万(10^4)から無量大数(10^68)まで。無量大数を超えたら「無量大数」を重ねて表示する
+  const KUNIT = ['', '万', '億', '兆', '京', '垓', '秭', '穣', '溝', '澗', '正', '載', '極',
+    '恒河沙', '阿僧祇', '那由他', '不可思議', '無量大数'];
+  // bi: 0以上の整数（BigInt）。lowK: これより小さい単位（万未満など）は表示しない
+  function kanji(bi, lowK) {
+    const BIG = 10n ** 68n;
+    if (bi >= BIG) {
+      const top = kanji(bi / BIG, 0);
+      const rest = bi % BIG;
+      return top + '無量大数' + (rest > 0n ? kanji(rest, lowK) : '');
     }
-    return { out, rest: r };
+    const str = bi.toString();
+    const len = str.length;
+    let out = '';
+    for (let end = len, k = 0; end > 0; end -= 4, k++) {
+      const v = parseInt(str.slice(Math.max(0, end - 4), end), 10);
+      if (v === 0 || k < lowK) continue;
+      out = nf(v) + KUNIT[k] + out;
+    }
+    return out;
+  }
+  // 数値を整数のBigIntにする。JSの数値は表記（例 1e68）が短く、そのまま展開すると下の桁が0になる
+  function toBI(n) {
+    const [mant, ex] = String(n).split('e');
+    const [ip, fp = ''] = mant.split('.');
+    const shift = (ex ? +ex : 0) - fp.length;
+    const digits = BigInt(ip + fp);
+    return shift >= 0 ? digits * 10n ** BigInt(shift) : digits / 10n ** BigInt(-shift);
   }
   function fmt(n) {
     n = Math.floor(n);
     if (!isFinite(n)) return '∞';
     if (n < 1e4) return nf(n);
-    const { out, rest } = splitUnits(n, 1e4);
-    return rest > 0 ? out + nf(rest) : out;   // 下の桁まで全部見せる
+    return kanji(toBI(n), 0) || '0';    // 下の桁まで全部見せる
   }
   // 略表示：万までの概数（例 1億2345万）
   function fmtShort(n) {
     n = Math.floor(n);
     if (!isFinite(n)) return '∞';
     if (n < 1e4) return nf(n);
-    return splitUnits(n, 1e4).out;
+    return kanji(toBI(n), 1) || '0';
   }
   const signed = (v, round) => {
     const a = Math.abs(round ? Math.round(v) : v);
