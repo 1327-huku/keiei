@@ -747,6 +747,52 @@ table.lg tfoot td { font-weight: 900; border-bottom: none; background: #fdf6e6; 
   42% { transform: translate(-50%, -50%) scale(1.05); }
   100% { transform: translate(-50%, -70%) scale(1); opacity: 0; }
 }
+.trays {
+  position: fixed; left: 50%; top: 38%; z-index: 37; pointer-events: none;
+  width: 260vmax; height: 260vmax; margin: -130vmax 0 0 -130vmax;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 240, 150, 0.85) 0 7deg, rgba(255, 240, 150, 0) 7deg 20deg);
+  -webkit-mask: radial-gradient(circle, #000 0, transparent 60%);
+          mask: radial-gradient(circle, #000 0, transparent 60%);
+  animation: trSpin 2s linear forwards, trFade 2s ease-in forwards;
+}
+@keyframes trSpin { from { transform: rotate(0deg) scale(0.4); } to { transform: rotate(160deg) scale(1.2); } }
+@keyframes trFade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+.tring {
+  position: fixed; left: 50%; top: 38%; z-index: 38; pointer-events: none;
+  width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%;
+  border: 6px solid #fff3a0; box-shadow: 0 0 30px 8px rgba(255, 200, 60, 0.9);
+  animation: trRing 1s ease-out forwards;
+}
+@keyframes trRing {
+  from { transform: scale(0.5); opacity: 1; }
+  to { transform: scale(18); opacity: 0; }
+}
+.tsub {
+  position: fixed; left: 50%; top: 28%; z-index: 41; pointer-events: none;
+  transform: translate(-50%, -50%); white-space: nowrap;
+  font-size: 22px; font-weight: 900; color: #fff;
+  text-shadow: 0 3px 0 #b5442b, 0 0 14px #ff7a1a;
+  animation: tsIn 2.2s ease-out forwards;
+}
+@keyframes tsIn {
+  0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0; }
+  12% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+  22% { transform: translate(-50%, -50%) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.tbig.t2 { animation: tbPop2 2.8s ease-out forwards; }
+@keyframes tbPop2 {
+  0% { transform: translate(-50%, -50%) scale(0.2) rotate(-14deg); opacity: 0; }
+  10% { transform: translate(-50%, -50%) scale(1.4) rotate(5deg); opacity: 1; }
+  18% { transform: translate(-50%, -50%) scale(0.92) rotate(-3deg); }
+  26% { transform: translate(-50%, -50%) scale(1.08) rotate(1deg); }
+  34% { transform: translate(-50%, -50%) scale(1); }
+  80% { transform: translate(-50%, -50%) scale(1.04); opacity: 1; }
+  100% { transform: translate(-50%, -62%) scale(1.1); opacity: 0; }
+}
+.tbig.t2 { font-size: 104px; }
+.tcoin { font-size: 34px; filter: drop-shadow(0 0 8px #ffd34d) drop-shadow(0 0 16px #ff9a2a); }
 .app.shake { animation: appShake 0.6s ease-out; }
 @keyframes appShake {
   0%, 100% { translate: 0 0; }
@@ -794,7 +840,7 @@ table.lg tfoot td { font-weight: 900; border-bottom: none; background: #fdf6e6; 
 @keyframes cardFlip { from { transform: rotateY(90deg); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .cl, .orb, .stars, .plot.work .ic, .plot.next, .crown, .butterfly, #gBar::after,
-  .app.shake, .tbar.twin, .tbar.twin .tz.perfect, .tbig, .tflash { animation: none; }
+  .app.shake, .tbar.twin, .tbar.twin .tz.perfect, .tbig, .tflash, .trays, .tring, .tsub { animation: none; }
 }
 @media (max-height: 820px) {
   #story { -webkit-line-clamp: 1; }

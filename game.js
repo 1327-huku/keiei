@@ -429,7 +429,7 @@
   }
   function burst(x, y, items, n, spread) {
     const layer = $('#fx');
-    if (layer.childElementCount > 90) return;
+    if (layer.childElementCount > 260) return;   // 大当たりの演出が途切れないように上限を広げる
     spread = spread || 80;
     for (let k = 0; k < n; k++) {
       const d = document.createElement('span');
@@ -2414,43 +2414,111 @@
     for (const z of TIM_ZONES) {
       if (d <= z[0]) { m = z[1]; text = z[2]; break; }
     }
-    if (m > 0) timWin(m);
-    settle(g, g.bet * m, text);
+    // 当たりは演出を見せてから精算（確認画面が演出に被らないように）
+    const wait = m > 0 ? timWin(m) : 0;
+    if (wait > 0) setTimeout(() => settle(g, g.bet * m, text), wait);
+    else settle(g, g.bet * m, text);
   }
 
   // ピタ止め成功時の演出（倍率が高いほど派手に）
+  // 戻り値：演出の長さ（ms）。精算はこの後に行う
   function timWin(m) {
     const tier = m >= 30 ? 2 : m >= 4 ? 1 : 0;
     const bar = $('#tbar');
     const layer = $('#fx');
+    const T = tier === 2 ? 2800 : tier === 1 ? 1500 : 900;
     if (bar) {
       bar.classList.remove('twin');
       void bar.offsetWidth;          // アニメーションを毎回最初から
       bar.classList.add('twin');
-      setTimeout(() => bar.classList.remove('twin'), 1400);
+      setTimeout(() => bar.classList.remove('twin'), T);
     }
-    // 画面全体の金色フラッシュ
-    const fl = document.createElement('div');
-    fl.className = 'tflash';
-    fl.style.setProperty('--a', tier === 2 ? '0.9' : tier === 1 ? '0.6' : '0.35');
-    layer.appendChild(fl);
-    setTimeout(() => fl.remove(), 900);
+    // 画面全体の金色フラッシュ（×30は二回）
+    const flashes = tier === 2 ? 2 : 1;
+    for (let k = 0; k < flashes; k++) {
+      setTimeout(() => {
+        const fl = document.createElement('div');
+        fl.className = 'tflash';
+        fl.style.setProperty('--a', tier === 2 ? '0.95' : tier === 1 ? '0.6' : '0.35');
+        layer.appendChild(fl);
+        setTimeout(() => fl.remove(), 1000);
+      }, k * 700);
+    }
+    // ×30：光線と衝撃リング
+    if (tier === 2) {
+      const rays = document.createElement('div');
+      rays.className = 'trays';
+      layer.appendChild(rays);
+      setTimeout(() => rays.remove(), 2000);
+      [0, 350, 700].forEach((d) => setTimeout(() => {
+        const r = document.createElement('div');
+        r.className = 'tring';
+        layer.appendChild(r);
+        setTimeout(() => r.remove(), 1000);
+      }, d));
+      const sub = document.createElement('div');
+      sub.className = 'tsub';
+      sub.textContent = 'ドンピシャ！！';
+      layer.appendChild(sub);
+      setTimeout(() => sub.remove(), 2200);
+    }
     // 倍率のドーン表示
     const big = document.createElement('div');
     big.className = 'tbig t' + tier;
     big.textContent = `×${m}`;
     layer.appendChild(big);
-    setTimeout(() => big.remove(), 1500);
-    // 紙吹雪のように何度も弾けるコイン・きらきら
+    setTimeout(() => big.remove(), T);
     const items = ['🪙', '✨', '⭐', '💛', '🎉', '💰', '🌟'];
-    const waves = tier === 2 ? 10 : tier === 1 ? 6 : 3;
-    const count = tier === 2 ? 16 : tier === 1 ? 11 : 7;
-    for (let k = 0; k < waves; k++) {
-      setTimeout(() => {
-        const x = innerWidth * (0.1 + Math.random() * 0.8);
-        const y = innerHeight * (0.25 + Math.random() * 0.4);
-        burst(x, y, items, count, 140 + tier * 40);
-      }, k * (tier === 2 ? 110 : 160));
+    if (tier === 2) {
+      // ×30：上限に引っかからない金のシャワー（コインが上から降り注ぐ＋中心から弾ける）
+      const goldItems = ['🪙', '💰', '✨', '⭐', '🌟', '💛'];
+      const sparkAt = (x, y, n, spread) => {
+        for (let k = 0; k < n; k++) {
+          const d = document.createElement('span');
+          d.className = 'pt tcoin';
+          d.textContent = pick(goldItems);
+          d.style.left = x + 'px';
+          d.style.top = y + 'px';
+          layer.appendChild(d);
+          const ang = Math.random() * Math.PI * 2;
+          const dist = spread * 0.5 + Math.random() * spread;
+          const dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist;
+          d.animate([
+            { transform: 'translate(-50%, -50%) scale(0.4) rotate(0deg)', opacity: 1 },
+            { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(1.3) rotate(160deg)`, opacity: 1, offset: 0.5 },
+            { transform: `translate(calc(-50% + ${dx * 1.1}px), calc(-50% + ${dy + 120}px)) scale(0.8) rotate(300deg)`, opacity: 0 },
+          ], { duration: 1100 + Math.random() * 500, easing: 'cubic-bezier(0.15, 0.7, 0.3, 1)' }).onfinish = () => d.remove();
+        }
+      };
+      for (let k = 0; k < 4; k++) {
+        setTimeout(() => sparkAt(innerWidth / 2 + (Math.random() - 0.5) * 120, innerHeight * 0.38, 26, 260), k * 350);
+      }
+      for (let k = 0; k < 60; k++) {
+        setTimeout(() => {
+          const d = document.createElement('span');
+          d.className = 'pt tcoin';
+          d.textContent = pick(goldItems);
+          d.style.left = (Math.random() * 100) + '%';
+          d.style.top = '-60px';
+          layer.appendChild(d);
+          const sway = (Math.random() - 0.5) * 200;
+          d.animate([
+            { transform: 'translate(-50%, 0) rotate(0deg) scale(0.7)', opacity: 1 },
+            { transform: `translate(calc(-50% + ${sway}px), ${innerHeight * 0.6}px) rotate(220deg) scale(1.3)`, opacity: 1, offset: 0.7 },
+            { transform: `translate(calc(-50% + ${sway * 1.3}px), ${innerHeight + 80}px) rotate(400deg) scale(0.9)`, opacity: 0 },
+          ], { duration: 1700 + Math.random() * 900, easing: 'ease-in' }).onfinish = () => d.remove();
+        }, k * 45);
+      }
+    } else {
+      const waves = tier === 1 ? 7 : 3;
+      const count = tier === 1 ? 11 : 6;
+      for (let k = 0; k < waves; k++) {
+        setTimeout(() => {
+          const x = innerWidth * (0.08 + Math.random() * 0.84);
+          const y = innerHeight * (0.2 + Math.random() * 0.45);
+          burst(x, y, items, count, 140);
+        }, k * 160);
+      }
     }
     // 揺れ・ファンファーレ
     if (tier > 0) {
@@ -2458,11 +2526,12 @@
       app.classList.remove('shake');
       void app.offsetWidth;
       app.classList.add('shake');
-      setTimeout(() => app.classList.remove('shake'), 600);
+      setTimeout(() => app.classList.remove('shake'), 900);
     }
-    if (tier === 2) chime([784, 988, 1175, 1568, 1976, 2349], 0.07);
+    if (tier === 2) chime([784, 988, 1175, 1568, 1976, 2349, 2637], 0.07);
     else if (tier === 1) chime([784, 988, 1319, 1568], 0.08);
     else chime([784, 1047], 0.08);
+    return T;
   }
 
   // --- ハイ＆ロー ---
