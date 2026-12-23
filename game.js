@@ -2225,7 +2225,8 @@
     if (gm === g) {
       gmMsg(text + (ret > g.bet ? `　+${fmt(ret - g.bet)}${U()}` : ret > 0 ? '　賭け金が戻りました' : ''));
       setPlay('もう一度遊ぶ', false);
-      showCtl(['tStop', 'scrAll', 'hCtl', 'hCard', 'hInfo', 'tbar'], false);
+      // ピタ止めは金の演出を見せたまま次の挑戦へ行けるように、バーは隠さない
+      showCtl(g.id === 'timing' ? ['tStop', 'scrAll', 'hCtl', 'hCard', 'hInfo'] : ['tStop', 'scrAll', 'hCtl', 'hCard', 'hInfo', 'tbar'], false);
       refreshBet();
     }
     if (ret > g.bet) {
@@ -2234,7 +2235,9 @@
     }
     if (ret >= g.bet * 20) {
       confetti(true);
-      modal('大当たり！', `${text}<br>払い戻し <b>${fmt(ret)}${U()}</b>`);
+      // ピタ止めは連続で挑戦できるよう、モーダルで止めずにトーストで知らせる
+      if (g.id === 'timing') toast('🎯', '大当たり！', `${text}　払い戻し ${fmt(ret)}${U()}`);
+      else modal('大当たり！', `${text}<br>払い戻し <b>${fmt(ret)}${U()}</b>`);
     }
     render();
   }
@@ -2414,10 +2417,9 @@
     for (const z of TIM_ZONES) {
       if (d <= z[0]) { m = z[1]; text = z[2]; break; }
     }
-    // 当たりは演出を見せてから精算（確認画面が演出に被らないように）
-    const wait = m > 0 ? timWin(m) : 0;
-    if (wait > 0) setTimeout(() => settle(g, g.bet * m, text), wait);
-    else settle(g, g.bet * m, text);
+    // 演出は画面側で続けて再生し、精算はすぐ行う（次の挑戦をすぐ始められるように）
+    if (m > 0) timWin(m);
+    settle(g, g.bet * m, text);
   }
 
   // ピタ止め成功時の演出（倍率が高いほど派手に）
