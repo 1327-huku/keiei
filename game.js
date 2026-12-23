@@ -157,32 +157,35 @@
   const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
   const randRange = (r) => r[0] + Math.random() * (r[1] - r[0]);
 
-  // 金額の表示：万・億・兆と、下の桁まで全部見せる（例：1059177 → 105万9,177）
+  // 金額の表示：万・億・兆・京…と単位を続け、下の桁まで全部見せる（例：1059177 → 105万9,177）
+  // 単位は大きい順。極（10^48）まで対応し、それ以上は「極」を重ねて表示する
+  const UNITS = [
+    [1e48, '極'], [1e44, '載'], [1e40, '正'], [1e36, '澗'], [1e32, '溝'], [1e28, '穣'],
+    [1e24, '秭'], [1e20, '垓'], [1e16, '京'], [1e12, '兆'], [1e8, '億'], [1e4, '万'],
+  ];
+  // 単位ごとに分けて文字列にし、残りの端数も返す
+  function splitUnits(n, lowest) {
+    let r = n, out = '';
+    for (const [u, name] of UNITS) {
+      if (u < lowest) break;
+      const v = Math.floor(r / u);
+      if (v > 0) { out += nf(v) + name; r -= v * u; }
+    }
+    return { out, rest: r };
+  }
   function fmt(n) {
     n = Math.floor(n);
     if (!isFinite(n)) return '∞';
     if (n < 1e4) return nf(n);
-    let r = n;
-    const kei = Math.floor(r / 1e16); r -= kei * 1e16;
-    const cho = Math.floor(r / 1e12); r -= cho * 1e12;
-    const oku = Math.floor(r / 1e8);  r -= oku * 1e8;
-    const man = Math.floor(r / 1e4);  r -= man * 1e4;
-    const seg = (v, u) => (v > 0 ? nf(v) + u : '');
-    let out = seg(kei, '京') + seg(cho, '兆') + seg(oku, '億') + seg(man, '万');
-    if (r > 0 || out === '') out += nf(r);
-    return out;
+    const { out, rest } = splitUnits(n, 1e4);
+    return rest > 0 ? out + nf(rest) : out;   // 下の桁まで全部見せる
   }
   // 略表示：万までの概数（例 1億2345万）
   function fmtShort(n) {
     n = Math.floor(n);
+    if (!isFinite(n)) return '∞';
     if (n < 1e4) return nf(n);
-    let r = n;
-    const kei = Math.floor(r / 1e16); r -= kei * 1e16;
-    const cho = Math.floor(r / 1e12); r -= cho * 1e12;
-    const oku = Math.floor(r / 1e8);  r -= oku * 1e8;
-    const man = Math.floor(r / 1e4);
-    const seg = (v, u) => (v > 0 ? nf(v) + u : '');
-    return seg(kei, '京') + seg(cho, '兆') + seg(oku, '億') + seg(man, '万');
+    return splitUnits(n, 1e4).out;
   }
   const signed = (v, round) => {
     const a = Math.abs(round ? Math.round(v) : v);
